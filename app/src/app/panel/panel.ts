@@ -9,8 +9,16 @@ import {
 
 import { BRIDGE, Config, Events, Health, Logged, Models } from '../bridge';
 
-export const PAGES = ['models', 'permissions', 'activity', 'settings', 'setup'] as const;
+export const PAGES = ['settings', 'models', 'permissions', 'activity', 'setup'] as const;
 export type Page = (typeof PAGES)[number];
+
+const TITLES: Record<Page, string> = {
+  settings: 'Settings',
+  models: 'Models',
+  permissions: 'Permissions',
+  activity: 'Activity',
+  setup: 'Check setup',
+};
 
 const SUGGESTED_MODELS = ['qwen3.5:9b', 'qwen3.5:4b'];
 const APPS = ['firefox', 'code', 'devenv', 'notepad', 'explorer', 'msedge', 'chrome', 'winword'];
@@ -26,6 +34,7 @@ export class Panel {
   private readonly bridge = inject(BRIDGE);
 
   protected readonly pages = PAGES;
+  protected readonly titles = TITLES;
   protected readonly filters = FILTERS;
   protected readonly page = signal<Page>('setup');
   protected readonly config = signal<Config | null>(null);
@@ -42,6 +51,16 @@ export class Panel {
     return this.entries().filter(
       (e) => filter === 'All' || (filter === 'Blocked' ? e.tier === 'blocked' : e.left_pc),
     );
+  });
+  protected readonly days = computed(() => {
+    const days: { date: string; entries: Logged[] }[] = [];
+    for (const entry of this.shown()) {
+      const date = entry.at.slice(0, 10);
+      const last = days.at(-1);
+      if (last?.date === date) last.entries.push(entry);
+      else days.push({ date, entries: [entry] });
+    }
+    return days;
   });
   protected readonly apps = computed(() => union(APPS, this.config()?.permissions.apps));
   protected readonly domains = computed(() => union(DOMAINS, this.config()?.permissions.domains));

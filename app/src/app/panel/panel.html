@@ -1,82 +1,100 @@
 <div class="shell">
   <nav aria-label="Sections">
-    @for (name of pages; track name) {
+    <p class="brand"><span class="mark" aria-hidden="true"></span>Ishara</p>
+    @for (item of pages; track item) {
       <button
         type="button"
-        [attr.aria-current]="name === page() ? 'page' : null"
-        (click)="open(name)"
+        [attr.aria-current]="item === page() ? 'page' : null"
+        (click)="open(item)"
       >
-        {{ name === 'setup' ? 'Check setup' : name[0].toUpperCase() + name.slice(1) }}
+        {{ titles[item] }}
       </button>
     }
   </nav>
   <main>
-    <p class="message" role="status">{{ message() }}</p>
+    <header>
+      <h1>{{ titles[page()] }}</h1>
+      <p class="message" role="status">{{ message() }}</p>
+    </header>
+
+    @if (pulling(); as progress) {
+      <section class="download">
+        <div class="between">
+          <span
+            ><b>{{ progress.model }}</b
+            ><span class="hint">{{ progress.status }}</span></span
+          >
+          @if (progress.percent !== null) {
+            <strong>{{ progress.percent.toFixed(0) }}%</strong>
+          }
+        </div>
+        <progress
+          max="100"
+          [attr.value]="progress.percent"
+          aria-label="Download progress"
+        ></progress>
+      </section>
+    }
 
     @switch (page()) {
       @case ('models') {
-        <h1>Models</h1>
         @if (models(); as data) {
           <p class="muted">
-            Running on this PC.
+            Everything runs on this PC:
             @if (data.computer.video_gigabytes; as video) {
               {{ video.toFixed(0) }} GB video memory,
             }
             {{ data.computer.memory_gigabytes.toFixed(0) }} GB RAM.
           </p>
-          <h2>Planner models</h2>
-          <ul class="list">
+          <h2>Installed planner models</h2>
+          <ul class="cards">
             @for (model of data.installed; track model.name) {
-              <li>
+              <li [class.selected]="config()?.planner_model === model.name">
                 <div class="between">
                   <div>
                     <b>{{ model.name }}</b>
-                    <span
-                      class="chip"
-                      [class.ok]="model.fit === 'Fits'"
-                      [class.warn]="model.fit !== 'Fits'"
-                      >{{ model.fit }}</span
-                    >
-                    @if (model.recommended) {
-                      <span class="chip ok">Recommended</span>
-                    }
-                    <p class="muted">
-                      {{ model.gigabytes.toFixed(1) }} GB, {{ model.quantization }}.
-                      {{ model.license }}.
-                      {{ model.benchmark ? 'Benchmark: ' + model.benchmark : 'Not benchmarked' }}.
+                    <p class="chips">
+                      <span
+                        class="chip"
+                        [class.ok]="model.fit === 'Fits'"
+                        [class.warn]="model.fit !== 'Fits'"
+                        >{{ model.fit }}</span
+                      >
+                      @if (model.recommended) {
+                        <span class="chip ok">Recommended</span>
+                      }
                     </p>
                   </div>
                   <div class="row">
-                    <button
-                      type="button"
-                      [disabled]="config()?.planner_model === model.name"
-                      (click)="update({ planner_model: model.name })"
-                    >
-                      {{ config()?.planner_model === model.name ? 'In use' : 'Use' }}
-                    </button>
+                    @if (config()?.planner_model === model.name) {
+                      <span class="chip current">In use</span>
+                    } @else {
+                      <button
+                        type="button"
+                        class="primary"
+                        (click)="update({ planner_model: model.name })"
+                      >
+                        Use
+                      </button>
+                    }
                     <button type="button" class="danger" (click)="remove(model.name)">
                       {{ removing() === model.name ? 'Confirm delete' : 'Delete' }}
                     </button>
                   </div>
                 </div>
+                <p class="meta">
+                  {{ model.gigabytes.toFixed(1) }} GB, {{ model.quantization }}.
+                  {{ model.license }}.
+                  {{ model.benchmark ? 'Benchmark: ' + model.benchmark : 'Not benchmarked' }}.
+                </p>
               </li>
             }
           </ul>
           <h2>Get a model</h2>
           <ul class="list">
-            @if (pulling(); as progress) {
-              <li>
-                <b>{{ progress.model }}: {{ progress.status }}</b>
-                <progress
-                  max="100"
-                  [value]="progress.percent ?? 0"
-                  aria-label="Download progress"
-                ></progress>
-              </li>
-            }
             @for (name of suggestions(); track name) {
               <li class="between">
-                <span>{{ name }}</span>
+                <b>{{ name }}</b>
                 <button type="button" [disabled]="pulling() !== null" (click)="pull(name)">
                   Download
                 </button>
@@ -84,7 +102,8 @@
             }
             <li class="between">
               <span
-                >Copy a model name, for example one starting hf.co/, then press the button.</span
+                ><b>Another model</b
+                ><span class="hint">Copy its name, for example one starting hf.co/.</span></span
               >
               <button type="button" [disabled]="pulling() !== null" (click)="pullFromClipboard()">
                 Download copied name
@@ -95,23 +114,22 @@
           <ul class="list">
             @for (name of data.speech; track name) {
               <li class="between">
-                <span>{{ name }}</span>
-                <button
-                  type="button"
-                  [disabled]="config()?.speech_model === name"
-                  (click)="update({ speech_model: name })"
-                >
-                  {{ config()?.speech_model === name ? 'In use' : 'Use' }}
-                </button>
+                <b>{{ name }}</b>
+                @if (config()?.speech_model === name) {
+                  <span class="chip current">In use</span>
+                } @else {
+                  <button type="button" (click)="update({ speech_model: name })">Use</button>
+                }
               </li>
             }
           </ul>
           <p class="muted">Large speech models run on the processor and can take many seconds.</p>
+        } @else {
+          <p class="muted">Looking for models…</p>
         }
       }
 
       @case ('permissions') {
-        <h1>Permissions</h1>
         <p class="muted">
           These rules are enforced by the app, not by the model. There is no “always allow”.
         </p>
@@ -174,64 +192,78 @@
       }
 
       @case ('activity') {
-        <h1>Activity</h1>
-        <p class="muted">Stored on this PC only. Addresses, long numbers and secrets are hidden.</p>
-        <div class="row" role="group" aria-label="Filter">
-          @for (name of filters; track name) {
-            <button
-              type="button"
-              [attr.aria-pressed]="filter() === name"
-              (click)="filter.set(name)"
-            >
-              {{ name }}
-            </button>
-          }
+        <div class="between">
+          <div class="segments" role="group" aria-label="Filter">
+            @for (name of filters; track name) {
+              <button
+                type="button"
+                [attr.aria-pressed]="filter() === name"
+                (click)="filter.set(name)"
+              >
+                {{ name }}
+              </button>
+            }
+          </div>
           <button type="button" (click)="open('activity')">Refresh</button>
         </div>
-        <div class="table">
-          <table>
-            <tr>
-              <th>Time</th>
-              <th>Heard</th>
-              <th>Action</th>
-              <th>Kind</th>
-              <th>Result</th>
-            </tr>
-            @for (entry of shown(); track $index) {
-              <tr>
-                <td>{{ entry.at }}</td>
-                <td>{{ entry.heard }}</td>
-                <td>
-                  {{ entry.action }}
-                  @if (entry.left_pc) {
-                    <span class="chip warn">Left this PC</span>
-                  }
-                </td>
-                <td>{{ entry.tier }}</td>
-                <td>{{ entry.result }}</td>
-              </tr>
-            } @empty {
-              <tr>
-                <td colspan="5">Nothing yet.</td>
-              </tr>
+        @for (day of days(); track day.date) {
+          <h2>{{ day.date }}</h2>
+          <ul class="list">
+            @for (entry of day.entries; track $index) {
+              <li class="entry">
+                <time>{{ entry.at.slice(11, 16) }}</time>
+                <div>
+                  <b>{{ entry.heard }}</b>
+                  <span class="hint">{{ entry.action }}</span>
+                  <p class="result">{{ entry.result }}</p>
+                  <p class="chips">
+                    <span class="chip" [class.bad]="entry.tier === 'blocked'">{{
+                      entry.tier
+                    }}</span>
+                    @if (entry.left_pc) {
+                      <span class="chip warn">Left this PC</span>
+                    }
+                  </p>
+                </div>
+              </li>
             }
-          </table>
-        </div>
+          </ul>
+        } @empty {
+          <p class="empty">Nothing here yet. Hold Ctrl+Alt+Period and ask for something.</p>
+        }
+        <p class="muted">Stored on this PC only. Addresses, long numbers and secrets are hidden.</p>
       }
 
       @case ('settings') {
-        <h1>Settings</h1>
+        <h2>Behaviour</h2>
         <ul class="list">
           <li>
             <label class="between">
               <span
-                ><b>Read replies aloud</b><br /><span class="muted"
+                ><b>Start with Windows</b
+                ><span class="hint">Ishara is ready as soon as you sign in.</span></span
+              >
+              <input
+                #box
+                type="checkbox"
+                role="switch"
+                [checked]="config()?.autostart"
+                (change)="update({ autostart: box.checked })"
+              />
+            </label>
+          </li>
+          <li>
+            <label class="between">
+              <span
+                ><b>Read replies aloud</b
+                ><span class="hint"
                   >Replies are shown as text. Turn on to also hear them.</span
                 ></span
               >
               <input
                 #box
                 type="checkbox"
+                role="switch"
                 [checked]="config()?.read_aloud"
                 (change)="update({ read_aloud: box.checked })"
               />
@@ -240,44 +272,42 @@
           <li>
             <label class="between">
               <span
-                ><b>Reduce motion</b><br /><span class="muted"
-                  >Stills the orb and its text. This ignores the Windows animation setting.</span
+                ><b>Reduce motion</b
+                ><span class="hint"
+                  >Stills the orb and its text, whatever Windows is set to.</span
                 ></span
               >
               <input
                 #box
                 type="checkbox"
+                role="switch"
                 [checked]="config()?.reduce_motion"
                 (change)="update({ reduce_motion: box.checked })"
               />
             </label>
           </li>
-          <li>
-            <label class="between">
-              <span
-                ><b>Start with Windows</b><br /><span class="muted"
-                  >Ishara is ready as soon as you sign in.</span
-                ></span
-              >
-              <input
-                #box
-                type="checkbox"
-                [checked]="config()?.autostart"
-                (change)="update({ autostart: box.checked })"
-              />
-            </label>
-          </li>
+        </ul>
+        <h2>Coding</h2>
+        <ul class="list">
           <li class="between">
             <span
-              ><b>Coding folder</b><br /><span class="muted"
+              ><b>Coding folder</b
+              ><span class="hint"
                 >{{ config()?.folder ?? 'Not chosen' }}. Coding tasks are sent to a cloud
                 service.</span
               ></span
             >
             <button type="button" (click)="chooseFolder()">Choose folder</button>
           </li>
-          <li class="between"><span>Hold to talk</span><b>Ctrl+Alt+Period</b></li>
-          <li class="between"><span>Stop everything</span><b>Ctrl+Alt+Esc</b></li>
+        </ul>
+        <h2>Shortcuts</h2>
+        <ul class="list">
+          <li class="between">
+            <span>Hold to talk</span><span><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>.</kbd></span>
+          </li>
+          <li class="between">
+            <span>Stop everything</span><span><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Esc</kbd></span>
+          </li>
         </ul>
         <p class="muted">
           Audio is never saved. While a protected game runs, nothing is read or controlled.
@@ -285,7 +315,6 @@
       }
 
       @case ('setup') {
-        <h1>Check setup</h1>
         @if (health(); as status) {
           <ul class="list">
             <li class="between">
