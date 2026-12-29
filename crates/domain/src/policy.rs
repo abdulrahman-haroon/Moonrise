@@ -218,7 +218,13 @@ fn control_tier(action: &Action, context: &Context) -> Result<Tier, String> {
     let risky = match action {
         Action::ClickElement { name, .. } => {
             let name = name.to_lowercase();
-            RISKY_LABELS.iter().any(|l| has_word(&name, l))
+            let refusing = ["essential", "necessary"]
+                .iter()
+                .any(|w| has_word(&name, w));
+            RISKY_LABELS
+                .iter()
+                .filter(|l| !(refusing && matches!(**l, "accept" | "allow")))
+                .any(|l| has_word(&name, l))
         }
         Action::TypeText { text } => terminal || text.contains('\n'),
         Action::PressKey { key } => *key == Key::Enter || terminal && *key == Key::Paste,
@@ -308,6 +314,13 @@ mod tests {
 
     fn url(u: &str) -> Action {
         Action::OpenUrl { url: u.to_owned() }
+    }
+
+    #[test]
+    fn refusing_optional_cookies_does_not_ask() {
+        let browser = window("firefox", "Flights");
+        assert_eq!(judge(click("Accept essential only"), Some(&browser)), "run");
+        assert_eq!(judge(click("Accept all"), Some(&browser)), "ask");
     }
 
     fn click(name: &str) -> Action {
