@@ -110,22 +110,31 @@ body.overlay {
   font-size: 12px;
   font-weight: 600;
 }
+.say::before {
+  content: '';
+  position: absolute;
+  inset: 22px 32px;
+  z-index: -1;
+  border-radius: 40px;
+  background: #061434f2;
+  filter: blur(11px);
+}
+
+.say:not(:has(.line:not(:empty)))::before {
+  display: none;
+}
+
 .say {
   position: fixed;
   left: 50%;
-  top: 134px;
-  width: min(440px, calc(100vw - 40px));
+  top: 126px;
+  width: min(500px, calc(100vw - 20px));
   max-height: calc(100vh - 152px);
   overflow: hidden;
   translate: -50% 0;
-  padding: 0 12px 8px;
+  padding: 22px 48px;
   text-align: center;
   color: #fff;
-  text-shadow:
-    0 0 2px #04122e,
-    0 0 4px #04122e,
-    0 0 8px #04122e,
-    0 1px 12px #04122e;
   visibility: hidden;
   opacity: 0;
   transform-origin: top;
@@ -140,7 +149,7 @@ body.overlay {
 }
 .say .line {
   font:
-    600 14px/1.6 'Segoe UI Variable Text',
+    500 15px/1.55 'Segoe UI Variable Text',
     'Segoe UI',
     sans-serif;
   overflow-wrap: anywhere;
