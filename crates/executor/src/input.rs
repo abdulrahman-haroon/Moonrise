@@ -1,14 +1,15 @@
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use ishara_domain::action::Key;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
-    KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LEFT, VK_MENU, VK_RETURN,
-    VK_TAB,
+    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+    KEYEVENTF_UNICODE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE,
+    VK_LEFT, VK_MENU, VK_RETURN, VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLMHF_INJECTED, MSG,
@@ -21,6 +22,8 @@ use crate::win::Outcome;
 
 const TAKEOVER: &str = "You used the keyboard or mouse, so I paused";
 const MOVE_THRESHOLD: i32 = 80;
+const TYPING: Duration = Duration::from_millis(65);
+const MAX_TYPING: Duration = Duration::from_secs(15);
 
 static USER_ACTED: AtomicBool = AtomicBool::new(false);
 static START_X: AtomicI32 = AtomicI32::new(i32::MIN);
@@ -163,8 +166,26 @@ pub fn press(key: Key) -> Outcome<()> {
     send(&chord(keys))
 }
 
+pub fn claim_input() -> Outcome<()> {
+    send(&[INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: MOUSEEVENTF_MOVE,
+                ..Default::default()
+            },
+        },
+    }])
+}
+
+fn pace(characters: usize) -> Duration {
+    TYPING.min(MAX_TYPING / u32::try_from(characters.max(1)).unwrap_or(u32::MAX))
+}
+
 pub fn type_text(text: &str, watch: &Watch) -> Outcome<()> {
+    let pause = pace(text.chars().count());
     for character in text.chars() {
+        thread::sleep(pause);
         watch.check()?;
         if character == '\n' {
             send(&chord(&[VK_RETURN]))?;
@@ -194,6 +215,12 @@ mod tests {
             .map(|e| unsafe { e.Anonymous.ki.wVk.0 })
             .collect();
         assert_eq!(order, [VK_CONTROL.0, VK_TAB.0, VK_TAB.0, VK_CONTROL.0]);
+    }
+
+    #[test]
+    fn long_text_is_typed_faster_to_finish_in_time() {
+        assert_eq!(pace(10), TYPING);
+        assert!(pace(5000) * 5000 <= MAX_TYPING);
     }
 
     #[test]
