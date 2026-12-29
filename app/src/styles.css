@@ -43,6 +43,52 @@ select {
 select {
   width: 100%;
 }
+select,
+::picker(select) {
+  appearance: base-select;
+}
+select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-color: var(--muted);
+  border-radius: 10px;
+}
+select::picker-icon {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin: 0 2px 3px 0;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
+select:open::picker-icon {
+  margin-bottom: -3px;
+  rotate: 225deg;
+}
+::picker(select) {
+  margin-block: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+}
+option {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+option:is(:hover, :focus-visible) {
+  background: var(--fill);
+}
+option:checked {
+  color: var(--accent);
+  font-weight: 600;
+}
 input[type='text'],
 textarea {
   width: 100%;
