@@ -1,3 +1,4 @@
 target/
 .playwright-mcp/
 app/src-tauri/gen/
+app/src-tauri/binaries/
