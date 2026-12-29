@@ -79,6 +79,7 @@ export interface Events {
   mic: { active: boolean; level: number };
   muted: boolean;
   attending: boolean;
+  level: number;
   config: Config;
   page: string;
   pull: { model: string; status: string; percent: number | null };

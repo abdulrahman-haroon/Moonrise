@@ -19,6 +19,7 @@ const OVERLAY_TOP = 134;
 const BUBBLE_TEXT = 150;
 const MARGIN = 40;
 const COLLAPSE_MS = 450;
+const READING_MS = 75;
 
 const LINGER: Partial<Record<OrbState, number>> = {
   done: 3000,
@@ -71,7 +72,7 @@ export class Orb {
 
   constructor() {
     const destroy = inject(DestroyRef);
-    effect(() => this.renderer()?.show(this.state()));
+    effect(() => this.renderer()?.show(this.attending() ? 'listening' : this.state()));
     effect(() => this.renderer()?.calm(this.reduceMotion()));
     effect(() => document.documentElement.classList.toggle('calm', this.reduceMotion()));
     void this.connect(destroy);
@@ -114,6 +115,7 @@ export class Orb {
       this.bridge.on('muted', (muted) => this.muted.set(muted)),
       this.bridge.on('config', (config) => this.apply(config)),
       this.bridge.on('attending', (attending) => this.attending.set(attending)),
+      this.bridge.on('level', (level) => this.renderer()?.hear(level)),
     ]);
     destroy.onDestroy(() => listeners.forEach((stop) => stop()));
     const initial = await this.bridge.call<{ view: View; config: Config; muted: boolean }>(
@@ -128,7 +130,10 @@ export class Orb {
     clearTimeout(this.linger);
     this.view.set(view);
     const linger = view.question === null ? LINGER[view.state] : undefined;
-    if (linger) this.linger = setTimeout(() => this.view.set(IDLE), linger);
+    if (linger) {
+      const time = Math.max(linger, view.line.length * READING_MS);
+      this.linger = setTimeout(() => this.view.set(IDLE), time);
+    }
     this.speak(view);
   }
 

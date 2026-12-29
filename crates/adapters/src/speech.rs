@@ -87,6 +87,11 @@ fn mono_16k(samples: &[f32], rate: u32) -> Vec<f32> {
         .collect()
 }
 
+pub fn loudness(samples: &[f32]) -> f32 {
+    let power = samples.iter().map(|s| s * s).sum::<f32>() / samples.len().max(1) as f32;
+    ((10.0 * power.max(1e-10).log10() + 55.0) / 35.0).clamp(0.0, 1.0)
+}
+
 pub struct Recorder {
     _stream: cpal::Stream,
     samples: Arc<Mutex<Vec<f32>>>,
@@ -114,8 +119,7 @@ where
                     frame.iter().map(|s| f32::from_sample_(*s)).sum::<f32>() / frame.len() as f32
                 })
                 .collect();
-            let power = mono.iter().map(|s| s * s).sum::<f32>() / mono.len().max(1) as f32;
-            level((power.sqrt() * 8.0).min(1.0));
+            level(loudness(&mono));
             if let Ok(mut buffer) = samples.lock()
                 && buffer.len() < limit
             {
@@ -281,6 +285,13 @@ mod tests {
         segmenter.push(&tone(20.0, 0.012));
         assert!(segmenter.push(&tone(1.0, 0.2)).is_empty());
         assert_eq!(segmenter.push(&tone(1.0, 0.012)).len(), 1);
+    }
+
+    #[test]
+    fn a_quiet_voice_still_moves_the_level() {
+        assert_eq!(loudness(&[0.0; 100]), 0.0);
+        assert!(loudness(&[0.01; 100]) > 0.3);
+        assert_eq!(loudness(&[0.5; 100]), 1.0);
     }
 
     #[test]

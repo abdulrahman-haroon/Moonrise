@@ -11,7 +11,7 @@ const look = (a: string, b: string, p: number[]): Look => ({ a: hex(a), b: hex(b
 
 const LOOKS: Record<OrbState, Look> = {
   idle: look('#2563eb', '#60a5fa', [0.08, 0.15, 1, 0]),
-  listening: look('#0a6cff', '#00b3ff', [0.3, 0.7, 1, 0]),
+  listening: look('#0a6cff', '#00b3ff', [0.45, 1.8, 1, 0]),
   thinking: look('#1d4ed8', '#7c3aed', [0.55, 3.6, 1, 0]),
   replying: look('#0369a1', '#2563eb', [0.15, 0.6, 1, 0]),
   confirm: look('#c2640a', '#f59e0b', [0, 0.12, 1, 0]),
@@ -112,7 +112,8 @@ export class OrbRenderer {
     }
     this.time += dt;
     this.phase += dt * this.now.p[1];
-    const input = this.state === 'listening' ? this.heard : 0;
+    const breath = 0.22 + 0.14 * Math.sin(this.time * 6);
+    const input = this.state === 'listening' ? Math.max(this.heard, breath) : 0;
     this.level += (input - this.level) * Math.min(1, dt * 18);
     this.draw(still ? 2 : this.time, still ? 2 : this.phase, still ? 0 : this.level);
     const resting = this.state === 'idle' || this.state === 'muted';

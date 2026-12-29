@@ -3,7 +3,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ishara_adapters::speech::{Recorder, Segmenter, Transcriber};
+use ishara_adapters::speech::{Recorder, Segmenter, Transcriber, loudness};
 use ishara_core::{Orb, View};
 use ishara_domain::router::{Control, Route, route, wake};
 use serde::Serialize;
@@ -208,6 +208,9 @@ impl Listener {
         let mut heard = Vec::new();
         if let Some((recorder, segmenter)) = &mut self.ears {
             let audio = recorder.drain();
+            if self.attending.is_some() && !deaf {
+                let _ = self.app.emit("level", loudness(&audio));
+            }
             if deaf {
                 segmenter.clear();
             } else {
