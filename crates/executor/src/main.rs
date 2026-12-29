@@ -1,5 +1,6 @@
 mod act;
 mod apps;
+mod bubble;
 mod coding;
 mod cursor;
 mod input;
@@ -48,6 +49,12 @@ fn probe() -> Window {
 fn handle(request: Request) -> Response {
     match request {
         Request::Probe => Response::Window { window: probe() },
+        Request::Say { text } => match cursor::say(&text) {
+            Ok(()) => Response::Done {
+                summary: String::new(),
+            },
+            Err(reason) => Response::Failed { reason },
+        },
         Request::Look { window } => {
             act::look(&window).unwrap_or_else(|reason| Response::Failed { reason })
         }

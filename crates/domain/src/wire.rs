@@ -7,6 +7,9 @@ use crate::policy::Window;
 #[serde(tag = "request", rename_all = "snake_case")]
 pub enum Request {
     Probe,
+    Say {
+        text: String,
+    },
     Look {
         window: Window,
     },

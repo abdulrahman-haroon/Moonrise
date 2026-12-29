@@ -64,6 +64,9 @@ impl Executor for FakeExecutor {
             Request::Look { .. } => Ok(Response::Shot {
                 image: "blank".to_owned(),
             }),
+            Request::Say { .. } => Ok(Response::Done {
+                summary: String::new(),
+            }),
             Request::Probe => Ok(Response::Window {
                 window: Window {
                     process: self.1.to_owned(),
