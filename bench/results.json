@@ -1,0 +1,4 @@
+[
+  { "model": "qwen3.5:9b", "passed": 13, "total": 15, "median_seconds": 1.1, "recommended": true },
+  { "model": "huihui_ai/glm-4.7-flash-abliterated:q4_K_S", "passed": 13, "total": 15, "median_seconds": 0.7, "recommended": false }
+]
