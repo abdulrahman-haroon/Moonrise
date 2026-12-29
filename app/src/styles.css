@@ -1,0 +1,395 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f7ff, #0a1222);
+  --panel: light-dark(#ffffff, #111c33);
+  --fill: light-dark(#1557d60f, #9cc2ff1a);
+  --line: light-dark(#d5e2f7, #263a61);
+  --text: light-dark(#0b1b3a, #eaf1ff);
+  --muted: light-dark(#475877, #a9bbdb);
+  --accent: light-dark(#1557d6, #7fb0ff);
+  --on-accent: light-dark(#ffffff, #061433);
+  --ok: light-dark(#0a6e5a, #5fe0bd);
+  --warn: light-dark(#8a4b00, #ffc069);
+  --danger: light-dark(#b3202e, #ff9aa0);
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: var(--text);
+  font:
+    15px/1.45 'Segoe UI Variable Text',
+    'Segoe UI',
+    system-ui,
+    sans-serif;
+}
+p {
+  margin: 4px 0;
+}
+button,
+select {
+  font: inherit;
+  color: inherit;
+  background: var(--fill);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: 6px 16px;
+  min-height: 36px;
+  cursor: pointer;
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+button.danger {
+  color: var(--danger);
+}
+button[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+body.overlay {
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+.orb {
+  position: fixed;
+  left: 50%;
+  top: -38px;
+  width: 220px;
+  height: 220px;
+  margin-left: -110px;
+  pointer-events: none;
+  transition: transform 0.6s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.orb canvas {
+  width: 100%;
+  height: 100%;
+}
+.orb[data-state='muted'] {
+  transform: translateY(-34px) scale(0.8);
+}
+.orb[data-state='error'] {
+  animation: shake 0.5s;
+}
+.orb::before {
+  content: '';
+  position: absolute;
+  inset: 58px;
+  border-radius: 50%;
+  border: 2px solid var(--warn);
+  opacity: 0;
+}
+.orb[data-state='confirm']::before {
+  animation: ring 1.6s ease-out infinite;
+}
+.tag {
+  position: fixed;
+  left: 50%;
+  top: 66px;
+  translate: -50% 0;
+  margin: 0;
+  padding: 2px 12px;
+  border-radius: 99px;
+  background: #0d2450;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+.say {
+  position: fixed;
+  left: 50%;
+  top: 122px;
+  width: min(560px, calc(100vw - 40px));
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+  translate: -50% 0;
+  padding: 22px 30px 20px;
+  text-align: center;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  box-shadow: 0 8px 18px #0b2a6b40;
+  visibility: hidden;
+  opacity: 0;
+  scale: 0.82;
+  transform-origin: top;
+  transition:
+    opacity 0.4s,
+    scale 0.4s,
+    visibility 0s 0.4s;
+}
+.say.open {
+  visibility: visible;
+  opacity: 1;
+  scale: 1;
+  transition:
+    opacity 0.35s,
+    scale 0.6s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+.say .line {
+  font:
+    350 25px/1.25 'Segoe UI Variable Display',
+    'Segoe UI',
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.say .line span {
+  display: inline-block;
+  white-space: pre-wrap;
+  animation: word 0.45s both;
+}
+.say .note {
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.say ol {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.say ol button {
+  width: 100%;
+  text-align: left;
+  border-radius: 12px;
+}
+.say dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 16px;
+  margin: 12px 0;
+  padding: 12px 16px;
+  text-align: left;
+  border-radius: 12px;
+  background: var(--fill);
+}
+.say dt {
+  color: var(--muted);
+}
+.say dd {
+  margin: 0;
+  font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin: 10px 0;
+}
+.steps {
+  list-style: none;
+  margin: 12px auto 0;
+  padding: 0;
+  width: fit-content;
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.steps li {
+  color: var(--muted);
+}
+.steps li::before {
+  content: '·';
+  display: inline-block;
+  width: 22px;
+}
+.steps li.past::before {
+  content: '✓';
+  color: var(--ok);
+}
+.steps li.current {
+  color: var(--text);
+  font-weight: 600;
+}
+.steps li.current::before {
+  content: '▸';
+}
+.where {
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 10px;
+}
+.where.out {
+  color: var(--warn);
+}
+
+body.panel {
+  background: var(--bg);
+}
+h1 {
+  margin: 0 0 4px;
+  font:
+    300 30px/1.2 'Segoe UI Variable Display',
+    'Segoe UI',
+    sans-serif;
+}
+h2 {
+  margin: 24px 0 10px;
+  font-size: 16px;
+}
+.shell {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  min-height: 100vh;
+}
+.shell > nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 20px 12px;
+  border-right: 1px solid var(--line);
+}
+.shell > nav button {
+  border-color: transparent;
+  background: none;
+  text-align: left;
+}
+.shell > nav button[aria-current] {
+  background: var(--fill);
+  font-weight: 600;
+}
+main {
+  padding: 16px 28px 40px;
+  max-width: 860px;
+  width: 100%;
+}
+.message {
+  min-height: 1.4em;
+  color: var(--accent);
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.list > li {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.list > li:last-child {
+  border: 0;
+}
+.between {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  align-items: center;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+.muted {
+  color: var(--muted);
+  font-size: 14px;
+}
+.chip {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 10px;
+  border-radius: 99px;
+  border: 1px solid currentcolor;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ok {
+  color: var(--ok);
+}
+.warn {
+  color: var(--warn);
+}
+.bad {
+  color: var(--danger);
+}
+input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--accent);
+}
+progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--accent);
+}
+.table {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 14px;
+}
+th,
+td {
+  padding: 9px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+
+@keyframes word {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translateY(-8px);
+  }
+}
+@keyframes shake {
+  20%,
+  60% {
+    transform: translateX(-12px);
+  }
+  40%,
+  80% {
+    transform: translateX(12px);
+  }
+}
+@keyframes ring {
+  from {
+    transform: scale(0.9);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .orb[data-state='confirm']::before {
+    opacity: 0.9;
+  }
+}
