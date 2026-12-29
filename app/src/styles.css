@@ -40,6 +40,9 @@ select {
   white-space: nowrap;
   cursor: pointer;
 }
+select {
+  width: 100%;
+}
 input[type='text'],
 textarea {
   width: 100%;

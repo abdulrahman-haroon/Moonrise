@@ -401,6 +401,34 @@
                 }"
               />
             }
+            <li class="field">
+              <label class="name" for="microphone">Microphone</label>
+              <select
+                #mic
+                id="microphone"
+                [attr.aria-describedby]="describedBy('microphone')"
+                [attr.aria-invalid]="failure('microphone') ? true : null"
+                (change)="listenOn(mic)"
+              >
+                <option value="">Windows default</option>
+                @for (device of microphones(); track $index) {
+                  <option [value]="device" [selected]="device === config()?.microphone">
+                    {{ device }}
+                  </option>
+                }
+              </select>
+              <p class="hint" id="microphone-hint">
+                @if (unplugged(); as device) {
+                  <span class="warn">{{ device }} is not connected, so the default is used.</span>
+                } @else {
+                  The one Ishara hears you through.
+                }
+              </p>
+              <ng-container
+                [ngTemplateOutlet]="failed"
+                [ngTemplateOutletContext]="{ $implicit: 'microphone' }"
+              />
+            </li>
             <li class="between">
               <span class="name">Hold to talk</span
               ><span class="row"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>.</kbd></span>

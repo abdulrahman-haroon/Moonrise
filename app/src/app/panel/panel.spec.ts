@@ -8,6 +8,7 @@ const CONFIG: Config = {
   permissions: { apps: ['firefox'], domains: [] },
   folder: null,
   planner_model: 'planner',
+  microphone: '',
   speech_model: 'speech',
   read_aloud: false,
   reduce_motion: true,
@@ -79,7 +80,7 @@ describe('Panel', () => {
   beforeEach(() => {
     HTMLCanvasElement.prototype.getContext = () => null;
     call.mockClear();
-    answers = { health: HEALTH };
+    answers = { health: HEALTH, microphones: [] };
     const bridge = { call, on: () => Promise.resolve(() => undefined) } as unknown as Bridge;
     TestBed.configureTestingModule({ providers: [{ provide: BRIDGE, useValue: bridge }] });
   });
@@ -192,5 +193,15 @@ describe('Panel', () => {
       expect(find<HTMLInputElement>('#wake').disabled).toBe(test.disabled);
       expect(find('[role="status"]').textContent).toBe('No microphone found');
     });
+  });
+
+  it('switches to the chosen microphone', async () => {
+    answers['microphones'] = ['Headset', 'Webcam'];
+    await start();
+    const select = find<HTMLSelectElement>('#microphone');
+    select.value = 'Webcam';
+    select.dispatchEvent(new Event('change'));
+
+    await vi.waitFor(() => expect(call).toHaveBeenCalledWith('use_microphone', { name: 'Webcam' }));
   });
 });

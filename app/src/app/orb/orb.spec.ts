@@ -8,6 +8,7 @@ const config: Config = {
   permissions: { apps: [], domains: [] },
   folder: null,
   planner_model: 'm',
+  microphone: '',
   speech_model: 's',
   read_aloud: false,
   reduce_motion: false,

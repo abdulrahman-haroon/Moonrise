@@ -75,6 +75,11 @@ export class Panel {
   protected readonly config = signal<Config | null>(null);
   protected readonly models = signal<Models | null>(null);
   protected readonly health = signal<Health | null>(null);
+  protected readonly microphones = signal<string[]>([]);
+  protected readonly unplugged = computed(() => {
+    const chosen = this.config()?.microphone;
+    return chosen && !this.microphones().includes(chosen) ? chosen : null;
+  });
   protected readonly entries = signal<Logged[]>([]);
   protected readonly filter = signal<(typeof FILTERS)[number]>('All');
   protected readonly pulling = signal<Events['pull'] | null>(null);
@@ -187,6 +192,8 @@ export class Panel {
     await this.attempt(page, async () => {
       if (page === 'models') this.models.set(await this.bridge.call<Models>('models'));
       if (page === 'activity') this.entries.set(await this.bridge.call<Logged[]>('activity'));
+      if (page === 'settings')
+        this.microphones.set(await this.bridge.call<string[]>('microphones'));
       if (page === 'setup' || page === 'settings')
         this.health.set(await this.bridge.call<Health>('health'));
     });
@@ -235,6 +242,15 @@ export class Panel {
     const change = { ...permissions, [list]: box.checked ? [...kept, value] : kept };
     if (!(await this.save(`${list}-${value}`, { permissions: change }, 'Permissions saved')))
       box.checked = !box.checked;
+  }
+
+  protected async listenOn(select: HTMLSelectElement): Promise<void> {
+    const name = select.value;
+    const saved = await this.attempt('microphone', async () => {
+      await this.bridge.call('use_microphone', { name });
+      this.announce('Microphone saved', 'done');
+    });
+    if (!saved) select.value = this.config()?.microphone ?? '';
   }
 
   protected editName(value: string): void {

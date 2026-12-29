@@ -31,6 +31,7 @@ export interface Config {
   folder: string | null;
   planner_model: string;
   speech_model: string;
+  microphone: string;
   read_aloud: boolean;
   reduce_motion: boolean;
   autostart: boolean;
