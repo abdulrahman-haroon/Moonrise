@@ -1,0 +1,59 @@
+import { TestBed } from '@angular/core/testing';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { BRIDGE, Bridge, Config, IDLE, View } from '../bridge';
+import { Orb } from './orb';
+
+const config: Config = {
+  permissions: { apps: [], domains: [] },
+  folder: null,
+  planner_model: 'm',
+  speech_model: 's',
+  read_aloud: false,
+  reduce_motion: false,
+};
+
+describe('Orb', () => {
+  const calls: [string, unknown][] = [];
+  const listeners = new Map<string, (payload: never) => void>();
+  const bridge = {
+    call: (command: string, args?: unknown) => {
+      calls.push([command, args]);
+      return Promise.resolve(command === 'initial' ? { view: IDLE, config, muted: false } : null);
+    },
+    on: (event: string, handler: (payload: never) => void) => {
+      listeners.set(event, handler);
+      return Promise.resolve(() => undefined);
+    },
+  } as unknown as Bridge;
+
+  const show = (view: View) => listeners.get('view')?.(view as never);
+  const lastFit = () => calls.filter(([command]) => command === 'fit').at(-1)?.[1];
+
+  beforeEach(() => {
+    calls.length = 0;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    HTMLCanvasElement.prototype.getContext = () => null;
+    TestBed.configureTestingModule({ providers: [{ provide: BRIDGE, useValue: bridge }] });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('stays hidden until there is something to show', async () => {
+    const fixture = TestBed.createComponent(Orb);
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(lastFit()).toEqual({ height: 190, visible: false }));
+
+    show({ ...IDLE, state: 'replying', line: 'Hello' });
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(lastFit()).toMatchObject({ visible: true }));
+    fixture.destroy();
+  });
+});
