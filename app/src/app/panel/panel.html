@@ -1,0 +1,304 @@
+<div class="shell">
+  <nav aria-label="Sections">
+    @for (name of pages; track name) {
+      <button
+        type="button"
+        [attr.aria-current]="name === page() ? 'page' : null"
+        (click)="open(name)"
+      >
+        {{ name === 'setup' ? 'Check setup' : name[0].toUpperCase() + name.slice(1) }}
+      </button>
+    }
+  </nav>
+  <main>
+    <p class="message" role="status">{{ message() }}</p>
+
+    @switch (page()) {
+      @case ('models') {
+        <h1>Models</h1>
+        @if (models(); as data) {
+          <p class="muted">
+            Running on this PC.
+            @if (data.computer.video_gigabytes; as video) {
+              {{ video.toFixed(0) }} GB video memory,
+            }
+            {{ data.computer.memory_gigabytes.toFixed(0) }} GB RAM.
+          </p>
+          <h2>Planner models</h2>
+          <ul class="list">
+            @for (model of data.installed; track model.name) {
+              <li>
+                <div class="between">
+                  <div>
+                    <b>{{ model.name }}</b>
+                    <span
+                      class="chip"
+                      [class.ok]="model.fit === 'Fits'"
+                      [class.warn]="model.fit !== 'Fits'"
+                      >{{ model.fit }}</span
+                    >
+                    @if (model.recommended) {
+                      <span class="chip ok">Recommended</span>
+                    }
+                    <p class="muted">
+                      {{ model.gigabytes.toFixed(1) }} GB, {{ model.quantization }}.
+                      {{ model.license }}.
+                      {{ model.benchmark ? 'Benchmark: ' + model.benchmark : 'Not benchmarked' }}.
+                    </p>
+                  </div>
+                  <div class="row">
+                    <button
+                      type="button"
+                      [disabled]="config()?.planner_model === model.name"
+                      (click)="update({ planner_model: model.name })"
+                    >
+                      {{ config()?.planner_model === model.name ? 'In use' : 'Use' }}
+                    </button>
+                    <button type="button" class="danger" (click)="remove(model.name)">
+                      {{ removing() === model.name ? 'Confirm delete' : 'Delete' }}
+                    </button>
+                  </div>
+                </div>
+              </li>
+            }
+          </ul>
+          <h2>Get a model</h2>
+          <ul class="list">
+            @if (pulling(); as progress) {
+              <li>
+                <b>{{ progress.model }}: {{ progress.status }}</b>
+                <progress
+                  max="100"
+                  [value]="progress.percent ?? 0"
+                  aria-label="Download progress"
+                ></progress>
+              </li>
+            }
+            @for (name of suggestions(); track name) {
+              <li class="between">
+                <span>{{ name }}</span>
+                <button type="button" [disabled]="pulling() !== null" (click)="pull(name)">
+                  Download
+                </button>
+              </li>
+            }
+            <li class="between">
+              <span
+                >Copy a model name, for example one starting hf.co/, then press the button.</span
+              >
+              <button type="button" [disabled]="pulling() !== null" (click)="pullFromClipboard()">
+                Download copied name
+              </button>
+            </li>
+          </ul>
+          <h2>Speech to text</h2>
+          <ul class="list">
+            @for (name of data.speech; track name) {
+              <li class="between">
+                <span>{{ name }}</span>
+                <button
+                  type="button"
+                  [disabled]="config()?.speech_model === name"
+                  (click)="update({ speech_model: name })"
+                >
+                  {{ config()?.speech_model === name ? 'In use' : 'Use' }}
+                </button>
+              </li>
+            }
+          </ul>
+          <p class="muted">Large speech models run on the processor and can take many seconds.</p>
+        }
+      }
+
+      @case ('permissions') {
+        <h1>Permissions</h1>
+        <p class="muted">
+          These rules are enforced by the app, not by the model. There is no “always allow”.
+        </p>
+        <div class="table">
+          <table>
+            <tr>
+              <th>Kind</th>
+              <th>What happens</th>
+            </tr>
+            <tr>
+              <td>Open an app, read a window</td>
+              <td>Runs and is logged</td>
+            </tr>
+            <tr>
+              <td>Type a draft, go to a page</td>
+              <td>Runs and is logged</td>
+            </tr>
+            <tr>
+              <td>Send, delete, pay, install, shell</td>
+              <td>Shows what will happen and asks every time</td>
+            </tr>
+            <tr>
+              <td>Passwords, banking, security software</td>
+              <td>Refused. Cannot be turned on</td>
+            </tr>
+          </table>
+        </div>
+        <h2>Apps it may read and control</h2>
+        <ul class="list">
+          @for (name of apps(); track name) {
+            <li>
+              <label class="between">
+                <span>{{ name }}</span>
+                <input
+                  type="checkbox"
+                  [checked]="config()?.permissions?.apps?.includes(name)"
+                  (change)="toggle('apps', name, $any($event.target).checked)"
+                />
+              </label>
+            </li>
+          }
+        </ul>
+        <h2>Websites it may open without asking</h2>
+        <ul class="list">
+          @for (name of domains(); track name) {
+            <li>
+              <label class="between">
+                <span>{{ name }}</span>
+                <input
+                  type="checkbox"
+                  [checked]="config()?.permissions?.domains?.includes(name)"
+                  (change)="toggle('domains', name, $any($event.target).checked)"
+                />
+              </label>
+            </li>
+          }
+        </ul>
+      }
+
+      @case ('activity') {
+        <h1>Activity</h1>
+        <p class="muted">Stored on this PC only. Addresses, long numbers and secrets are hidden.</p>
+        <div class="row" role="group" aria-label="Filter">
+          @for (name of filters; track name) {
+            <button
+              type="button"
+              [attr.aria-pressed]="filter() === name"
+              (click)="filter.set(name)"
+            >
+              {{ name }}
+            </button>
+          }
+          <button type="button" (click)="open('activity')">Refresh</button>
+        </div>
+        <div class="table">
+          <table>
+            <tr>
+              <th>Time</th>
+              <th>Heard</th>
+              <th>Action</th>
+              <th>Kind</th>
+              <th>Result</th>
+            </tr>
+            @for (entry of shown(); track $index) {
+              <tr>
+                <td>{{ entry.at }}</td>
+                <td>{{ entry.heard }}</td>
+                <td>
+                  {{ entry.action }}
+                  @if (entry.left_pc) {
+                    <span class="chip warn">Left this PC</span>
+                  }
+                </td>
+                <td>{{ entry.tier }}</td>
+                <td>{{ entry.result }}</td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="5">Nothing yet.</td>
+              </tr>
+            }
+          </table>
+        </div>
+      }
+
+      @case ('settings') {
+        <h1>Settings</h1>
+        <ul class="list">
+          <li>
+            <label class="between">
+              <span
+                ><b>Read replies aloud</b><br /><span class="muted"
+                  >Replies are shown as text. Turn on to also hear them.</span
+                ></span
+              >
+              <input
+                type="checkbox"
+                [checked]="config()?.read_aloud"
+                (change)="update({ read_aloud: $any($event.target).checked })"
+              />
+            </label>
+          </li>
+          <li class="between">
+            <span
+              ><b>Coding folder</b><br /><span class="muted"
+                >{{ config()?.folder ?? 'Not chosen' }}. Coding tasks are sent to a cloud
+                service.</span
+              ></span
+            >
+            <button type="button" (click)="chooseFolder()">Choose folder</button>
+          </li>
+          <li class="between"><span>Hold to talk</span><b>Ctrl+Alt+Period</b></li>
+          <li class="between"><span>Stop everything</span><b>Ctrl+Alt+Esc</b></li>
+        </ul>
+        <p class="muted">
+          Audio is never saved. While a protected game runs, nothing is read or controlled.
+        </p>
+      }
+
+      @case ('setup') {
+        <h1>Check setup</h1>
+        @if (health(); as status) {
+          <ul class="list">
+            <li class="between">
+              <span>Microphone</span
+              ><b [class.ok]="status.microphone" [class.bad]="!status.microphone">{{
+                status.microphone ? 'Ready' : 'Not found'
+              }}</b>
+            </li>
+            <li class="between">
+              <span>Ollama on 127.0.0.1</span
+              ><b [class.ok]="status.ollama" [class.bad]="!status.ollama">{{
+                status.ollama ? 'Running' : 'Not running'
+              }}</b>
+            </li>
+            <li class="between">
+              <span>Planner model {{ config()?.planner_model }}</span
+              ><b [class.ok]="status.planner" [class.bad]="!status.planner">{{
+                status.planner ? 'Ready' : 'Missing'
+              }}</b>
+            </li>
+            <li class="between">
+              <span>Speech model {{ config()?.speech_model }}</span
+              ><b [class.ok]="status.speech" [class.bad]="!status.speech">{{
+                status.speech ? 'Ready' : 'Missing'
+              }}</b>
+            </li>
+            <li class="between">
+              <span>Voice detector</span
+              ><b [class.ok]="status.voice_detector" [class.bad]="!status.voice_detector">{{
+                status.voice_detector ? 'Ready' : 'Missing'
+              }}</b>
+            </li>
+            <li class="between">
+              <span>Talk key Ctrl+Alt+Period</span
+              ><b [class.ok]="status.hotkey" [class.bad]="!status.hotkey">{{
+                status.hotkey ? 'Ready' : 'Taken by another app'
+              }}</b>
+            </li>
+          </ul>
+          <p class="muted">Speech models folder: {{ status.models_folder }}</p>
+          <p>Hold <b>Ctrl+Alt+Period</b>, say “open Firefox”, then release.</p>
+        } @else {
+          <p>Checking…</p>
+        }
+        <button type="button" (click)="open('setup')">Check again</button>
+      }
+    }
+  </main>
+</div>
