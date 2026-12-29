@@ -27,7 +27,7 @@ export interface View {
 }
 
 export interface Config {
-  permissions: { apps: string[]; domains: string[] };
+  permissions: { domains: string[] };
   folder: string | null;
   planner_model: string;
   speech_model: string;

@@ -26,6 +26,9 @@ const MAX_HISTORY: usize = 12;
 const MAX_ACTIONS_PER_MINUTE: usize = 30;
 const BUBBLE_TEXT: usize = 150;
 const LOOKS: usize = 3;
+const MAX_FOUND: usize = 3000;
+const UNSURE: &str = "I could not confirm the figures, so I am not giving them.";
+const SCREEN_WORDS: &[&str] = &["this", "screen", "page", "window", "here"];
 
 struct Job {
     goal: String,
@@ -38,6 +41,37 @@ struct Job {
     elements: Vec<String>,
     turns: usize,
     failures: usize,
+    screen: String,
+    gathered: String,
+    sources: Vec<String>,
+    untrusted: bool,
+    private: bool,
+    looking: bool,
+}
+
+impl Job {
+    fn evidence(&self) -> String {
+        format!("{}\n{}", self.goal, self.gathered)
+    }
+
+    fn grounded(&self, answer: &str) -> bool {
+        let mut seen = format!("{}\n{}", self.evidence(), self.screen);
+        for line in self.history.iter().filter(|h| !h.contains("<data>")) {
+            seen.push('\n');
+            seen.push_str(line);
+        }
+        let mut known = figures(&seen);
+        let rounded: Vec<String> = known
+            .iter()
+            .filter_map(|f| f.parse::<f64>().ok())
+            .map(|f| format!("{f:.0}"))
+            .collect();
+        known.extend(rounded);
+        figures(answer)
+            .iter()
+            .filter(|f| f.len() > 1)
+            .all(|f| known.contains(f))
+    }
 }
 
 enum Waiting {
@@ -68,7 +102,7 @@ pub struct Engine<P, E, A> {
     question: u64,
     recent: VecDeque<Instant>,
     said: Option<String>,
-    earlier: Option<String>,
+    earlier: Option<(String, bool, bool)>,
     asked: bool,
     show: Box<dyn Fn(View) + Send>,
 }
@@ -89,6 +123,27 @@ fn figures(text: &str) -> HashSet<String> {
         .map(|run| run.trim_matches(['.', ',']).replace(',', ""))
         .filter(|run| !run.is_empty())
         .collect()
+}
+
+fn mentions_screen(goal: &str) -> bool {
+    goal.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| SCREEN_WORDS.contains(&word))
+}
+
+fn changes_screen(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::OpenApp { .. }
+            | Action::OpenUrl { .. }
+            | Action::WebSearch { .. }
+            | Action::FocusWindow { .. }
+            | Action::ClickElement { .. }
+            | Action::TypeText { .. }
+            | Action::PressKey { .. }
+            | Action::DraftEmail { .. }
+            | Action::OpenSettings { .. }
+    )
 }
 
 fn words(view: &View) -> Option<String> {
@@ -254,10 +309,16 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             at: 0,
             last: String::new(),
             agent,
-            history: self.earlier.clone().into_iter().collect(),
+            history: self.earlier.iter().map(|(said, ..)| said.clone()).collect(),
             elements: Vec::new(),
             turns: 0,
             failures: 0,
+            screen: String::new(),
+            gathered: String::new(),
+            sources: Vec::new(),
+            untrusted: self.earlier.as_ref().is_some_and(|(_, web, _)| *web),
+            private: self.earlier.as_ref().is_some_and(|(.., private)| *private),
+            looking: mentions_screen(goal),
         };
         self.work(job).await;
     }
@@ -266,7 +327,24 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         loop {
             while let Some(action) = job.queue.pop_front() {
                 match &action {
-                    Action::Reply { text } => return self.answer(&job, text),
+                    Action::Reply { text } => {
+                        if job.agent && !job.grounded(text) && job.failures + 1 < MAX_FAILURES {
+                            job.failures += 1;
+                            job.history.push(
+                                "Use only figures from tool results; call a tool if you need one."
+                                    .to_owned(),
+                            );
+                            job.queue.clear();
+                            continue;
+                        }
+                        return self.answer(&job, text);
+                    }
+                    Action::ReadWindow {} if job.agent => {
+                        job.looking = true;
+                        job.private = true;
+                        job.history.push("Read the current window".to_owned());
+                        continue;
+                    }
                     Action::Note { text } => {
                         job.history.push(format!("Noted: {text}"));
                         continue;
@@ -278,9 +356,13 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 } else {
                     None
                 };
+                let evidence = job.evidence();
                 let context = Context {
                     permissions: &self.settings.permissions,
                     window: window.as_ref(),
+                    untrusted: job.untrusted,
+                    private: job.private,
+                    evidence: &evidence,
                 };
                 match evaluate(action.clone(), &context) {
                     Verdict::Refuse(reason) => {
@@ -330,9 +412,13 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         let Some(window) = self.probe().await else {
             return "The screen could not be read.".to_owned();
         };
+        let evidence = job.evidence();
         let context = Context {
             permissions: &self.settings.permissions,
             window: Some(&window),
+            untrusted: job.untrusted,
+            private: job.private,
+            evidence: &evidence,
         };
         if let Verdict::Refuse(reason) = evaluate(Action::ReadWindow {}, &context) {
             return format!("The window in front may not be read: {reason}.");
@@ -340,6 +426,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         match self.executor.send(Request::Observe { window }).await {
             Ok(Response::Observation { text, elements }) => {
                 job.elements = elements;
+                job.private = true;
                 text
             }
             Ok(Response::Failed { reason }) | Err(reason) => reason,
@@ -349,7 +436,13 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
 
     async fn think(&mut self, job: &mut Job) -> bool {
         job.turns += 1;
-        let screen = self.observe(job).await;
+        let screen = if job.looking {
+            self.observe(job).await
+        } else {
+            job.elements.clear();
+            String::new()
+        };
+        job.screen.clone_from(&screen);
         if job.turns > MAX_TURNS {
             self.wrap_up(job, &screen).await;
             return false;
@@ -363,6 +456,10 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             .await
         {
             Ok(actions) => actions,
+            Err(_) if !job.sources.is_empty() => {
+                self.wrap_up(job, &screen).await;
+                return false;
+            }
             Err(reason) => {
                 job.failures += 1;
                 if job.failures < MAX_FAILURES {
@@ -438,21 +535,31 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             Ok([Action::Reply { text }]) if text.contains('?') => text.clone(),
             _ => format!("{reason}. Should I try another way?"),
         };
-        self.answer(job, &question);
+        self.conclude(job, &question);
     }
 
     fn answer(&mut self, job: &Job, text: &str) {
-        self.settle(job, text);
-        self.show(View::new(Orb::Replying, text).local());
+        let text = if job.grounded(text) { text } else { UNSURE };
+        self.conclude(job, text);
+    }
+
+    fn conclude(&mut self, job: &Job, text: &str) {
+        if job.sources.is_empty() {
+            self.settle(job, text);
+            self.show(View::new(Orb::Replying, text).local());
+        } else {
+            self.cite(job, text, &job.sources.join(", "));
+        }
     }
 
     fn settle(&mut self, job: &Job, text: &str) {
         self.asked = text.trim_end().ends_with('?');
         self.log(&job.goal, None, "read", text);
-        self.earlier = Some(format!(
+        let said = format!(
             "Earlier the user said \"{}\" and you answered \"{text}\".",
             job.goal
-        ));
+        );
+        self.earlier = Some((said, job.untrusted, job.private));
         self.advance(Phase::Done);
     }
 
@@ -482,6 +589,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 .await;
             return None;
         }
+        job.untrusted |= action.online();
         self.advance(Phase::Executing);
         self.show(View::working(&job.steps, job.at, action.leaves_pc()));
         self.speak().await;
@@ -495,17 +603,21 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             }
             Ok(Response::Found { text, source }) => {
                 self.log(&job.goal, Some(&action), &tier, "done");
-                self.summarise(&job, &text, &source).await;
-                None
-            }
-            Ok(Response::Failed { reason }) | Err(reason)
-                if matches!(action, Action::Lookup { .. }) =>
-            {
-                self.log(&job.goal, Some(&action), &tier, &reason);
-                self.advance(Phase::Done);
-                let line = format!("I could not look that up. {reason}");
-                self.show(View::new(Orb::Error, &line));
-                None
+                let text: String = text
+                    .replace("</data>", "")
+                    .chars()
+                    .take(MAX_FOUND)
+                    .collect();
+                job.history
+                    .push(format!("{}:\n<data>\n{text}\n</data>", action.summary()));
+                job.gathered.push_str(&text);
+                job.gathered.push('\n');
+                if !job.sources.contains(&source) {
+                    job.sources.push(source);
+                }
+                job.private |= matches!(action, Action::SystemInfo {} | Action::ListProcesses {});
+                job.at += 1;
+                Some(job)
             }
             Ok(Response::Shot { image }) => {
                 self.log(&job.goal, Some(&action), &tier, "done");
@@ -520,6 +632,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 None
             }
             Ok(Response::Done { summary }) => {
+                job.looking |= changes_screen(&action);
                 self.log(&job.goal, Some(&action), &tier, "done");
                 job.history.push(format!("{}: {summary}", action.summary()));
                 job.last = summary;
@@ -541,6 +654,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             }
             Ok(Response::Failed { reason }) | Err(reason) => {
                 job.failures += 1;
+                job.looking |= changes_screen(&action);
                 self.log(&job.goal, Some(&action), &tier, &reason);
                 job.history
                     .push(format!("{} failed: {reason}", action.summary()));
@@ -637,25 +751,10 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         }
     }
 
-    async fn summarise(&mut self, job: &Job, found: &str, source: &str) {
-        self.show(View::new(Orb::Thinking, "Reading").note(&job.goal));
-        match self.planner.read(&job.goal, found).await.as_deref() {
-            Ok([Action::Reply { text }]) => {
-                if figures(text).is_subset(&figures(&format!("{} {found}", job.goal))) {
-                    self.cite(job, text, source);
-                } else {
-                    let unsure = "I found pages on that, but no figure I can rely on.";
-                    self.cite(job, unsure, source);
-                }
-            }
-            _ => self.cite(job, "I could not get an answer from what I found.", source),
-        }
-    }
-
     fn cite(&mut self, job: &Job, text: &str, source: &str) {
         self.settle(job, text);
         let mut view = View::new(Orb::Replying, text).note(&format!("Source: {source}"));
-        view.leaves_pc = Some(true);
+        view.leaves_pc = Some(job.untrusted);
         self.show(view);
     }
 

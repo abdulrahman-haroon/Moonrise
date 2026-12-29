@@ -1,5 +1,4 @@
 use crate::action::{Action, Key};
-use crate::currency::{asks_for_rate, conversion};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
@@ -336,31 +335,6 @@ fn command(text: &str) -> Option<Action> {
     None
 }
 
-const ASKING: &[&str] = &[
-    "what", "what's", "whats", "who", "who's", "when", "where", "why", "how", "which", "is", "are",
-    "does", "was", "tell me", "give me",
-];
-
-const ON_THIS_PC: &[&str] = &[
-    "open", "browser", "firefox", "chrome", "edge", "tab", "youtube", "google", "website", "site",
-    "page", "window", "screen", "click", "type", "search", "mail", "email", "inbox", "message",
-    "file", "folder", "app", "this", "these", "here", "my", "you", "your", "time", "date",
-];
-
-fn question(text: &str) -> Option<Action> {
-    let lower = text.to_lowercase();
-    let on_this_pc = lower
-        .split(|c: char| !c.is_alphanumeric() && c != '\'')
-        .any(|word| ON_THIS_PC.contains(&word))
-        || lower.contains("go to");
-    let asking = ASKING.iter().any(|start| after(text, &[start]).is_some())
-        || conversion(text).codes.len() > 1
-        || asks_for_rate(text);
-    (asking && !on_this_pc).then(|| Action::Lookup {
-        query: text.to_owned(),
-    })
-}
-
 pub fn route(heard: &str) -> Route {
     let text = clean(heard);
     if text.is_empty() {
@@ -369,9 +343,7 @@ pub fn route(heard: &str) -> Route {
     if let Some(control) = control(&text.to_lowercase()) {
         return Route::Control(control);
     }
-    command(&text)
-        .or_else(|| question(&text))
-        .map_or(Route::Plan, Route::Action)
+    command(&text).map_or(Route::Plan, Route::Action)
 }
 
 pub fn rank<S: AsRef<str>>(query: &str, names: &[S]) -> Vec<usize> {
@@ -424,32 +396,14 @@ mod tests {
     }
 
     #[test]
-    fn questions_are_answered_without_the_browser() {
+    fn questions_go_to_the_model_and_commands_do_not() {
         for heard in [
             "Can you give me today's currency exchange?",
-            "What's the weather in Dublin today?",
-            "Who is the president of France",
-            "How much is 100 euros in riyals?",
-            "Saudi riyal to euro",
-        ] {
-            assert!(matches!(action(heard), Action::Lookup { .. }), "{heard}");
-        }
-    }
-
-    #[test]
-    fn requests_that_name_the_browser_or_this_pc_are_not_questions() {
-        for heard in [
-            "Open Firefox and search for today's currency exchange",
+            "What's the latest AI news today?",
+            "My PC is slow",
             "What is on this page?",
-            "Show me the euro rate on Google",
-            "What's in my inbox?",
-            "What time is it?",
-            "find flights to Rome",
         ] {
-            assert!(
-                !matches!(route(heard), Route::Action(Action::Lookup { .. })),
-                "{heard}"
-            );
+            assert_eq!(route(heard), Route::Plan, "{heard}");
         }
         assert!(matches!(action("open Firefox"), Action::OpenApp { .. }));
         assert!(matches!(

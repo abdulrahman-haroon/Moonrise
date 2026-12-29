@@ -3,6 +3,29 @@ use serde::{Deserialize, Serialize};
 const MAX_NAME: usize = 200;
 const MAX_TEXT: usize = 4000;
 
+pub const SETTINGS_PAGES: &[(&str, &str)] = &[
+    ("home", "ms-settings:"),
+    ("display", "ms-settings:display"),
+    ("sound", "ms-settings:sound"),
+    ("notifications", "ms-settings:notifications"),
+    ("power", "ms-settings:powersleep"),
+    ("storage", "ms-settings:storagesense"),
+    ("bluetooth", "ms-settings:bluetooth"),
+    ("wifi", "ms-settings:network-wifi"),
+    ("network", "ms-settings:network-status"),
+    ("apps", "ms-settings:appsfeatures"),
+    ("startup_apps", "ms-settings:startupapps"),
+    ("default_apps", "ms-settings:defaultapps"),
+    ("windows_update", "ms-settings:windowsupdate"),
+    ("troubleshoot", "ms-settings:troubleshoot"),
+    ("about", "ms-settings:about"),
+    ("mouse", "ms-settings:mousetouchpad"),
+    ("personalization", "ms-settings:personalization"),
+    ("microphone_privacy", "ms-settings:privacy-microphone"),
+    ("camera_privacy", "ms-settings:privacy-webcam"),
+    ("gaming", "ms-settings:gaming-gamemode"),
+];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
@@ -48,6 +71,31 @@ pub enum Action {
     Lookup {
         query: String,
     },
+    News {
+        query: String,
+    },
+    Weather {
+        place: String,
+    },
+    ExchangeRate {
+        from: String,
+        to: String,
+        amount: String,
+    },
+    TechHelp {
+        query: String,
+    },
+    ReadPage {
+        url: String,
+    },
+    SystemInfo {},
+    ListProcesses {},
+    OpenSettings {
+        page: String,
+    },
+    CloseApp {
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,6 +124,10 @@ pub enum InvalidAction {
     Scheme,
     #[error("that is not an email address")]
     Email,
+    #[error("that is not a currency code")]
+    Currency,
+    #[error("that is not a settings page I know")]
+    Page,
 }
 
 fn line(value: &str) -> Result<(), InvalidAction> {
@@ -100,6 +152,11 @@ fn block(value: &str) -> Result<(), InvalidAction> {
     }
 }
 
+fn public_host(host: &str) -> bool {
+    host.rsplit_once('.')
+        .is_some_and(|(_, end)| end.chars().any(|c| c.is_ascii_alphabetic()) && end != "local")
+}
+
 pub fn host(url: &str) -> Option<String> {
     let lower = url.trim().to_ascii_lowercase();
     let rest = lower
@@ -119,7 +176,31 @@ impl Action {
         match self {
             Self::OpenApp { name } | Self::ClickElement { name, .. } => line(name),
             Self::FocusWindow { title } => line(title),
-            Self::WebSearch { query } | Self::Lookup { query } => line(query),
+            Self::WebSearch { query }
+            | Self::Lookup { query }
+            | Self::News { query }
+            | Self::TechHelp { query } => line(query),
+            Self::Weather { place } => line(place),
+            Self::CloseApp { name } => line(name),
+            Self::ExchangeRate { from, to, amount } => {
+                let code = |c: &str| c.len() == 3 && c.chars().all(|c| c.is_ascii_alphabetic());
+                if code(from) && code(to) && amount.replace(',', "").parse::<f64>().is_ok() {
+                    Ok(())
+                } else {
+                    Err(InvalidAction::Currency)
+                }
+            }
+            Self::OpenSettings { page } => SETTINGS_PAGES
+                .iter()
+                .any(|(name, _)| name == page)
+                .then_some(())
+                .ok_or(InvalidAction::Page),
+            Self::ReadPage { url } => {
+                let public = url.starts_with("https://")
+                    && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+                    && host(url).is_some_and(|h| public_host(&h));
+                public.then_some(()).ok_or(InvalidAction::Scheme)
+            }
             Self::OpenUrl { url } => {
                 if url.chars().count() > MAX_TEXT
                     || url.chars().any(|c| c.is_control() || c.is_whitespace())
@@ -149,7 +230,11 @@ impl Action {
                 line(prompt.lines().next().unwrap_or_default())?;
                 block(prompt)
             }
-            Self::ReadWindow {} | Self::PressKey { .. } | Self::SendEmail {} => Ok(()),
+            Self::ReadWindow {}
+            | Self::PressKey { .. }
+            | Self::SendEmail {}
+            | Self::SystemInfo {}
+            | Self::ListProcesses {} => Ok(()),
         }
     }
 
@@ -169,19 +254,52 @@ impl Action {
             Self::Reply { text } => text.clone(),
             Self::Note { text } => format!("Note: {text}"),
             Self::Lookup { query } => format!("Look up {query}"),
+            Self::News { query } => format!("Read the news about {query}"),
+            Self::Weather { place } => format!("Check the weather in {place}"),
+            Self::ExchangeRate { from, to, .. } => format!("Check {from} to {to}"),
+            Self::TechHelp { query } => format!("Search tech answers for {query}"),
+            Self::ReadPage { url } => format!("Read {url}"),
+            Self::SystemInfo {} => "Check this PC".to_owned(),
+            Self::ListProcesses {} => "Check what is using memory".to_owned(),
+            Self::OpenSettings { page } => format!("Open the {} settings", page.replace('_', " ")),
+            Self::CloseApp { name } => format!("Close {name}"),
+        }
+    }
+
+    pub fn online(&self) -> bool {
+        matches!(
+            self,
+            Self::Lookup { .. }
+                | Self::News { .. }
+                | Self::Weather { .. }
+                | Self::ExchangeRate { .. }
+                | Self::TechHelp { .. }
+                | Self::ReadPage { .. }
+        )
+    }
+
+    pub fn outgoing(&self) -> Option<&str> {
+        match self {
+            Self::WebSearch { query }
+            | Self::Lookup { query }
+            | Self::News { query }
+            | Self::TechHelp { query } => Some(query),
+            Self::Weather { place } => Some(place),
+            Self::OpenUrl { url } | Self::ReadPage { url } => Some(url),
+            _ => None,
         }
     }
 
     pub fn leaves_pc(&self) -> bool {
-        matches!(
-            self,
-            Self::OpenUrl { .. }
-                | Self::WebSearch { .. }
-                | Self::Lookup { .. }
-                | Self::DraftEmail { .. }
-                | Self::SendEmail {}
-                | Self::CodingTask { .. }
-        )
+        self.online()
+            || matches!(
+                self,
+                Self::OpenUrl { .. }
+                    | Self::WebSearch { .. }
+                    | Self::DraftEmail { .. }
+                    | Self::SendEmail {}
+                    | Self::CodingTask { .. }
+            )
     }
 }
 

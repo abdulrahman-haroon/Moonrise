@@ -160,27 +160,32 @@ pub fn focus(window: HWND) -> Outcome<()> {
     }
 }
 
-pub fn running(names: &[&str]) -> bool {
+pub fn processes() -> Outcome<Vec<(u32, String)>> {
+    let mut list = Vec::new();
     // SAFETY: the snapshot handle is closed, and `entry` has its size set as required.
     unsafe {
-        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
-            return true;
-        };
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).map_err(fail)?;
         let mut entry = PROCESSENTRY32W {
             dwSize: size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
         };
         let mut next = Process32FirstW(snapshot, &mut entry);
-        let mut found = false;
-        while next.is_ok() && !found {
+        while next.is_ok() {
             let end = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(0);
             let exe = String::from_utf16_lossy(&entry.szExeFile[..end]);
-            found = names.iter().any(|n| exe.eq_ignore_ascii_case(n));
+            list.push((entry.th32ProcessID, exe));
             next = Process32NextW(snapshot, &mut entry);
         }
         let _ = CloseHandle(snapshot);
-        found
     }
+    Ok(list)
+}
+
+pub fn running(names: &[&str]) -> bool {
+    processes().map_or(true, |list| {
+        list.iter()
+            .any(|(_, exe)| names.iter().any(|n| exe.eq_ignore_ascii_case(n)))
+    })
 }
 
 #[cfg(test)]

@@ -165,7 +165,6 @@ pub fn fit(window: Window, height: f64, visible: bool) -> Result<(), String> {
 
 #[derive(Deserialize)]
 pub struct Change {
-    apps: Vec<String>,
     domains: Vec<String>,
     planner_model: String,
     speech_model: String,
@@ -183,7 +182,6 @@ pub fn save(app: AppHandle, state: State<'_, App>, change: Change) -> Result<(),
     if !state.models.join(&change.speech_model).is_file() {
         return Err("That speech model is not downloaded".to_owned());
     }
-    config.permissions.apps = change.apps;
     config.permissions.domains = change.domains;
     config.planner_model = change.planner_model;
     config.speech_model = change.speech_model;

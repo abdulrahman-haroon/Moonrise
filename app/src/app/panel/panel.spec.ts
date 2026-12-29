@@ -5,7 +5,7 @@ import { BRIDGE, Bridge, Config, Logged } from '../bridge';
 import { Panel } from './panel';
 
 const CONFIG: Config = {
-  permissions: { apps: ['firefox'], domains: [] },
+  permissions: { domains: ['mail.google.com'] },
   folder: null,
   planner_model: 'planner',
   microphone: '',

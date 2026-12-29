@@ -11,7 +11,7 @@ use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
 use crate::win::Outcome;
-use crate::{apps, cursor, input, screen, ui, win};
+use crate::{apps, cursor, input, screen, system, ui, win};
 
 const WAIT: Duration = Duration::from_secs(8);
 const POLL: Duration = Duration::from_millis(150);
@@ -253,13 +253,7 @@ fn open_app(name: &str) -> Outcome<Response> {
         .filter(|i| !is_blocked_program(names[*i]))
         .collect();
     let index = match matches.as_slice() {
-        [] => {
-            return page(
-                &url(SEARCH_PAGE, &[("q", name)]),
-                format!("Searched for {name}"),
-                None,
-            );
-        }
+        [] => return Err(format!("{name} is not installed")),
         [only] => *only,
         several => {
             return Ok(Response::Choices {
@@ -472,7 +466,11 @@ pub fn run(action: &Action, window: Option<&Window>, folder: Option<&str>) -> Ou
         Action::FocusWindow { title } => focus(title),
         Action::CodingTask { prompt } => crate::coding::hand_off(prompt, folder).map(done),
         Action::Reply { text } => Ok(done(text.clone())),
-        Action::Lookup { .. } => Err("Lookups do not run on this PC".into()),
+        Action::SystemInfo {} => system::info(),
+        Action::ListProcesses {} => system::processes(),
+        Action::OpenSettings { page } => no_game().and_then(|()| system::open_settings(page)),
+        Action::CloseApp { name } => no_game().and_then(|()| system::close_app(name)),
+        action if action.online() => Err("Lookups do not run on this PC".into()),
         _ => control(action, window),
     }
 }

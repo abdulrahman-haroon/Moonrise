@@ -27,18 +27,7 @@ const TITLES: Record<Page, string> = {
   setup: 'Check setup',
 };
 
-const APP_NAMES: Record<string, string> = {
-  firefox: 'Firefox',
-  code: 'VS Code',
-  devenv: 'Visual Studio',
-  notepad: 'Notepad',
-  explorer: 'File Explorer',
-  msedge: 'Edge',
-  chrome: 'Chrome',
-  winword: 'Word',
-};
 const SUGGESTED_MODELS = ['qwen3.5:9b', 'qwen3.5:4b'];
-const APPS = ['firefox', 'code', 'devenv', 'notepad', 'explorer', 'msedge', 'chrome', 'winword'];
 const DOMAINS = ['mail.google.com', 'github.com', 'youtube.com', 'google.com', 'duckduckgo.com'];
 const FILTERS = ['All', 'Left this PC', 'Refused'] as const;
 const TIERS: Record<string, string> = {
@@ -147,7 +136,6 @@ export class Panel {
     }
     return days;
   });
-  protected readonly apps = computed(() => union(APPS, this.config()?.permissions.apps));
   protected readonly domains = computed(() => union(DOMAINS, this.config()?.permissions.domains));
   protected readonly suggestions = computed(() => {
     const installed = new Set(this.models()?.installed.map((m) => m.name));
@@ -164,10 +152,6 @@ export class Panel {
       this.renderer()?.destroy();
     });
     void this.connect(destroy);
-  }
-
-  protected label(app: string): string {
-    return APP_NAMES[app] ?? app;
   }
 
   protected longDate(date: string): string {
@@ -207,7 +191,6 @@ export class Panel {
       const next = { ...current, ...change };
       await this.bridge.call('save', {
         change: {
-          apps: next.permissions.apps,
           domains: next.permissions.domains,
           planner_model: next.planner_model,
           speech_model: next.speech_model,
@@ -232,15 +215,10 @@ export class Panel {
     if (!(await this.save(key, { [key]: box.checked }, 'Saved'))) box.checked = !box.checked;
   }
 
-  protected async toggle(
-    list: 'apps' | 'domains',
-    value: string,
-    box: HTMLInputElement,
-  ): Promise<void> {
-    const permissions = this.config()?.permissions ?? { apps: [], domains: [] };
-    const kept = permissions[list].filter((v) => v !== value);
-    const change = { ...permissions, [list]: box.checked ? [...kept, value] : kept };
-    if (!(await this.save(`${list}-${value}`, { permissions: change }, 'Permissions saved')))
+  protected async toggle(domain: string, box: HTMLInputElement): Promise<void> {
+    const kept = (this.config()?.permissions.domains ?? []).filter((d) => d !== domain);
+    const permissions = { domains: box.checked ? [...kept, domain] : kept };
+    if (!(await this.save(`domains-${domain}`, { permissions }, 'Permissions saved')))
       box.checked = !box.checked;
   }
 

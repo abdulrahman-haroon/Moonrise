@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ishara_core::Executor;
-use ishara_domain::action::Action;
 use ishara_domain::wire::{Request, Response};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -99,12 +98,10 @@ async fn exchange(running: &mut Running, request: &Request) -> Result<Response, 
 
 impl Executor for ExecutorProcess {
     async fn send(&mut self, request: Request) -> Result<Response, String> {
-        if let Request::Run {
-            action: Action::Lookup { query },
-            ..
-        } = &request
+        if let Request::Run { action, .. } = &request
+            && action.online()
         {
-            return Ok(lookup(query)
+            return Ok(lookup(action)
                 .await
                 .unwrap_or_else(|reason| Response::Failed { reason }));
         }

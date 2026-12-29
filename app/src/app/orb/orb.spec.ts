@@ -5,7 +5,7 @@ import { BRIDGE, Bridge, Config, IDLE, View } from '../bridge';
 import { Orb } from './orb';
 
 const config: Config = {
-  permissions: { apps: [], domains: [] },
+  permissions: { domains: [] },
   folder: null,
   planner_model: 'm',
   microphone: '',

@@ -214,25 +214,10 @@
       @case ('permissions') {
         <section class="group">
           <h2>Apps it may read and control</h2>
-          <ul class="tiles">
-            @for (name of apps(); track name) {
-              <li>
-                <label>
-                  <input
-                    #box
-                    type="checkbox"
-                    [checked]="config()?.permissions?.apps?.includes(name)"
-                    (change)="toggle('apps', name, box)"
-                  />
-                  {{ label(name) }}
-                </label>
-                <ng-container
-                  [ngTemplateOutlet]="failed"
-                  [ngTemplateOutletContext]="{ $implicit: 'apps-' + name }"
-                />
-              </li>
-            }
-          </ul>
+          <p class="hint">
+            All of them, except password managers, banking and security tools. Closing an app,
+            deleting and changing settings ask first.
+          </p>
         </section>
         <section class="group">
           <h2>Sites it may open from a long address without asking</h2>
@@ -248,7 +233,7 @@
                     #box
                     type="checkbox"
                     [checked]="config()?.permissions?.domains?.includes(name)"
-                    (change)="toggle('domains', name, box)"
+                    (change)="toggle(name, box)"
                   />
                   {{ name }}
                 </label>
