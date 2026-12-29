@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit,cargo-deny,cargo-llvm-cov,cargo-cyclonedx
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build the web UI
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+      - name: Format, lint, test, coverage
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          . ./scripts/env.ps1
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked
+          cargo llvm-cov -p ishara-domain -p ishara-core --json --summary-only --output-path coverage.json
+          ./scripts/check-coverage.ps1 coverage.json
+      - name: Dependency rules
+        shell: pwsh
+        run: ./scripts/check-domain.ps1
+      - name: Advisories and licences
+        run: |
+          cargo audit
+          cargo deny check
+      - name: Software bill of materials
+        run: cargo cyclonedx --format json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sbom
+          path: "**/*.cdx.json"
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx prettier --check "src/**/*.{ts,html,css}"
+      - run: npx eslint src
+      - run: npx ng test --watch=false
+      - run: npm audit --audit-level=high
+
+  repository:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Commit messages
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          range="$BEFORE..HEAD"
+          git cat-file -e "$BEFORE" 2>/dev/null || range=HEAD~1..HEAD
+          for commit in $(git rev-list --no-merges "$range"); do
+            git log -1 --format=%B "$commit" > message
+            sh .githooks/commit-msg message
+          done
