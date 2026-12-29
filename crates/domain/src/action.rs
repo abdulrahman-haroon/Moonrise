@@ -1,0 +1,231 @@
+use serde::{Deserialize, Serialize};
+
+const MAX_NAME: usize = 200;
+const MAX_TEXT: usize = 4000;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Action {
+    OpenApp {
+        name: String,
+    },
+    OpenUrl {
+        url: String,
+    },
+    WebSearch {
+        query: String,
+    },
+    FocusWindow {
+        title: String,
+    },
+    ReadWindow {},
+    ClickElement {
+        name: String,
+    },
+    TypeText {
+        text: String,
+    },
+    PressKey {
+        key: Key,
+    },
+    DraftEmail {
+        to: String,
+        subject: String,
+        body: String,
+    },
+    SendEmail {},
+    CodingTask {
+        prompt: String,
+    },
+    Reply {
+        text: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Key {
+    Enter,
+    Tab,
+    Escape,
+    Back,
+    Undo,
+    SelectAll,
+    Copy,
+    Paste,
+}
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum InvalidAction {
+    #[error("a value is empty")]
+    Empty,
+    #[error("a value is too long")]
+    TooLong,
+    #[error("a value contains control characters")]
+    ControlCharacters,
+    #[error("only http and https addresses can be opened")]
+    Scheme,
+    #[error("that is not an email address")]
+    Email,
+}
+
+fn line(value: &str) -> Result<(), InvalidAction> {
+    if value.trim().is_empty() {
+        Err(InvalidAction::Empty)
+    } else if value.chars().count() > MAX_NAME {
+        Err(InvalidAction::TooLong)
+    } else if value.chars().any(char::is_control) {
+        Err(InvalidAction::ControlCharacters)
+    } else {
+        Ok(())
+    }
+}
+
+fn block(value: &str) -> Result<(), InvalidAction> {
+    if value.chars().count() > MAX_TEXT {
+        Err(InvalidAction::TooLong)
+    } else if value.chars().any(|c| c.is_control() && c != '\n') {
+        Err(InvalidAction::ControlCharacters)
+    } else {
+        Ok(())
+    }
+}
+
+pub fn host(url: &str) -> Option<String> {
+    let lower = url.trim().to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))?;
+    let authority = rest.split(['/', '?', '#', '\\']).next()?;
+    let host = authority.rsplit('@').next()?.split(':').next()?;
+    let valid = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '.' || c == '-');
+    valid.then(|| host.trim_end_matches('.').to_owned())
+}
+
+impl Action {
+    pub fn validate(&self) -> Result<(), InvalidAction> {
+        match self {
+            Self::OpenApp { name } | Self::ClickElement { name } => line(name),
+            Self::FocusWindow { title } => line(title),
+            Self::WebSearch { query } => line(query),
+            Self::OpenUrl { url } => {
+                if url.chars().count() > MAX_TEXT
+                    || url.chars().any(|c| c.is_control() || c.is_whitespace())
+                {
+                    Err(InvalidAction::ControlCharacters)
+                } else {
+                    host(url).map(drop).ok_or(InvalidAction::Scheme)
+                }
+            }
+            Self::TypeText { text } | Self::Reply { text } => {
+                if text.is_empty() {
+                    Err(InvalidAction::Empty)
+                } else {
+                    block(text)
+                }
+            }
+            Self::DraftEmail { to, subject, body } => {
+                line(to)?;
+                let address = to.split_once('@');
+                if !address.is_some_and(|(user, domain)| !user.is_empty() && domain.contains('.')) {
+                    return Err(InvalidAction::Email);
+                }
+                line(subject)?;
+                block(body)
+            }
+            Self::CodingTask { prompt } => {
+                line(prompt.lines().next().unwrap_or_default())?;
+                block(prompt)
+            }
+            Self::ReadWindow {} | Self::PressKey { .. } | Self::SendEmail {} => Ok(()),
+        }
+    }
+
+    pub fn summary(&self) -> String {
+        match self {
+            Self::OpenApp { name } => format!("Open {name}"),
+            Self::OpenUrl { url } => format!("Open {url}"),
+            Self::WebSearch { query } => format!("Search the web for {query}"),
+            Self::FocusWindow { title } => format!("Switch to {title}"),
+            Self::ReadWindow {} => "Read the current window".to_owned(),
+            Self::ClickElement { name } => format!("Click {name}"),
+            Self::TypeText { text } => format!("Type “{text}”"),
+            Self::PressKey { key } => format!("Press {key:?}"),
+            Self::DraftEmail { to, subject, .. } => format!("Draft “{subject}” to {to}"),
+            Self::SendEmail {} => "Send the open email".to_owned(),
+            Self::CodingTask { prompt } => format!("Hand to the coding agent: {prompt}"),
+            Self::Reply { text } => text.clone(),
+        }
+    }
+
+    pub fn leaves_pc(&self) -> bool {
+        matches!(
+            self,
+            Self::OpenUrl { .. }
+                | Self::WebSearch { .. }
+                | Self::DraftEmail { .. }
+                | Self::SendEmail {}
+                | Self::CodingTask { .. }
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn rejects_unknown_actions_and_fields() {
+        for json in [
+            r#"{"type":"run_shell","command":"del *"}"#,
+            r#"{"type":"open_app","name":"x","elevated":true}"#,
+            r#"{"type":"press_key","key":"win_r"}"#,
+        ] {
+            assert!(serde_json::from_str::<Action>(json).is_err(), "{json}");
+        }
+    }
+
+    #[test]
+    fn only_web_addresses_are_valid() {
+        for url in [
+            "file:///c:/x",
+            "javascript:alert(1)",
+            "ms-settings:",
+            "https://",
+            "https://a b.com",
+        ] {
+            let action = Action::OpenUrl {
+                url: url.to_owned(),
+            };
+            assert!(action.validate().is_err(), "{url}");
+        }
+    }
+
+    #[test]
+    fn host_ignores_userinfo_port_and_backslash() {
+        assert_eq!(host("https://good.com@evil.com/x").unwrap(), "evil.com");
+        assert_eq!(host("HTTPS://Example.com.:443?q").unwrap(), "example.com");
+        assert_eq!(host("https://evil.com\\@good.com").unwrap(), "evil.com");
+    }
+
+    proptest! {
+        #[test]
+        fn parsing_never_panics(input in ".{0,300}") {
+            if let Ok(action) = serde_json::from_str::<Action>(&input) {
+                let _ = action.validate();
+            }
+            let _ = host(&input);
+        }
+
+        #[test]
+        fn actions_round_trip(name in "[a-zA-Z0-9 ]{1,40}") {
+            let action = Action::OpenApp { name };
+            let json = serde_json::to_string(&action).unwrap();
+            prop_assert_eq!(serde_json::from_str::<Action>(&json).unwrap(), action);
+        }
+    }
+}
