@@ -225,7 +225,7 @@ impl Transcriber {
         Ok(segments.num_segments() > 0)
     }
 
-    pub fn transcribe(&self, samples: &[f32]) -> Result<String, String> {
+    pub fn transcribe(&self, samples: &[f32], hint: &str) -> Result<String, String> {
         if samples.len() < RATE as usize / 4 || !self.contains_speech(samples)? {
             return Ok(String::new());
         }
@@ -235,6 +235,9 @@ impl Transcriber {
         params.set_n_threads(threads as i32);
         params.set_language(Some("en"));
         params.set_no_context(true);
+        if !hint.is_empty() {
+            params.set_initial_prompt(hint);
+        }
         params.set_suppress_nst(true);
         params.set_print_progress(false);
         params.set_print_realtime(false);

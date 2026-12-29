@@ -101,8 +101,8 @@ fn load<'a>(
 }
 
 impl Listener {
-    fn transcribe(&mut self, audio: &[f32]) -> Result<String, String> {
-        load(&mut self.transcriber, &self.folder, &self.model)?.transcribe(audio)
+    fn transcribe(&mut self, audio: &[f32], hint: &str) -> Result<String, String> {
+        load(&mut self.transcriber, &self.folder, &self.model)?.transcribe(audio, hint)
     }
 
     fn attend(&mut self, on: bool) {
@@ -147,7 +147,7 @@ impl Listener {
                 };
                 let audio = recorder.finish();
                 mic(&self.app, false, 0.0);
-                match self.transcribe(&audio) {
+                match self.transcribe(&audio, "") {
                     Ok(text) => self.engine.send(Command::Heard { text, seen }),
                     Err(reason) => self.engine.send(Command::Failed(reason)),
                 }
@@ -159,7 +159,8 @@ impl Listener {
         let Some(name) = self.name.clone() else {
             return;
         };
-        let text = match self.transcribe(audio) {
+        let hint = format!("The assistant is called {name}.");
+        let text = match self.transcribe(audio, &hint) {
             Ok(text) if !text.is_empty() => text,
             Ok(_) => return,
             Err(reason) => return self.engine.send(Command::Failed(reason)),

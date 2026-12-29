@@ -164,7 +164,7 @@ fn speech(models: &str, model: &str, files: &[String]) -> Result<(), Box<dyn std
     for file in files {
         let audio = samples(file)?;
         let start = Instant::now();
-        let text = transcriber.transcribe(&audio)?;
+        let text = transcriber.transcribe(&audio, "")?;
         println!("{model}: {:.2}s {text:?}", start.elapsed().as_secs_f32());
     }
     Ok(())
@@ -185,7 +185,7 @@ fn wake_bench(
         for chunk in audio.chunks(1600) {
             for utterance in segmenter.push(chunk) {
                 let start = Instant::now();
-                let text = transcriber.transcribe(&utterance)?;
+                let text = transcriber.transcribe(&utterance, "")?;
                 let seconds = start.elapsed().as_secs_f32();
                 println!("{seconds:.2}s {text:?} -> {:?}", wake(&text, name));
                 heard += 1;
