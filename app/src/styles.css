@@ -37,6 +37,7 @@ select {
   border-radius: 99px;
   padding: 6px 16px;
   min-height: 36px;
+  white-space: nowrap;
   cursor: pointer;
 }
 button.primary {
@@ -231,9 +232,17 @@ h1 {
     sans-serif;
 }
 h2 {
-  margin: 26px 0 8px;
+  margin: 8px 0 0;
   font-size: 14px;
-  color: var(--muted);
+  font-weight: 600;
+}
+.group {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
 }
 .shell {
   display: grid;
@@ -243,38 +252,43 @@ h2 {
 .shell > nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   padding: 20px 12px;
-  background: linear-gradient(180deg, var(--panel), var(--bg));
-  border-right: 1px solid var(--line);
+  background: var(--panel);
 }
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 18px 6px;
+  margin: 0 0 22px 8px;
   font-size: 18px;
-  font-weight: 600;
-}
-.mark {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 34% 30%, #cfe1ff, #4f8dff 45%, #1246b8);
-  box-shadow: 0 3px 10px #1557d666;
+  font-weight: 700;
 }
 .shell > nav button {
-  border-color: transparent;
-  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: 8px;
   background: none;
+  color: var(--muted);
   text-align: left;
+}
+.shell > nav svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .shell > nav button:hover {
   background: var(--fill);
 }
 .shell > nav button[aria-current] {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--fill);
+  color: var(--accent);
   font-weight: 600;
 }
 main {
@@ -308,38 +322,52 @@ header {
   color: var(--accent);
 }
 .list,
-.cards {
+.cards,
+.tiles {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.list,
-.cards > li,
-.download {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-}
 .list > li {
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
   overflow-wrap: anywhere;
-}
-.list > li:last-child {
-  border: 0;
 }
 .cards {
   display: grid;
-  gap: 10px;
+  gap: 4px;
 }
-.cards > li,
-.download {
-  padding: 14px 18px;
+.cards > li {
+  padding: 10px 14px;
+  border-radius: 10px;
   overflow-wrap: anywhere;
 }
 .cards > li.selected {
+  background: var(--fill);
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+.tiles label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.tiles label:has(:checked) {
   border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--fill);
+}
+.download {
+  padding: 14px 18px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
 }
 .download {
   margin-bottom: 12px;
@@ -473,27 +501,23 @@ progress {
 }
 .empty {
   padding: 40px 20px;
-  border: 1px dashed var(--line);
-  border-radius: 14px;
   color: var(--muted);
   text-align: center;
 }
 .table {
-  overflow-x: auto;
+  padding-bottom: 8px;
 }
-table {
+.rules {
   width: 100%;
   border-collapse: collapse;
-  background: var(--panel);
-  border: 1px solid var(--line);
   font-size: 14px;
 }
-th,
-td {
-  padding: 9px 12px;
-  text-align: left;
+.rules td {
+  padding: 8px 12px 8px 0;
   vertical-align: top;
-  border-bottom: 1px solid var(--line);
+}
+.rules td:last-child {
+  color: var(--muted);
 }
 
 @keyframes word {

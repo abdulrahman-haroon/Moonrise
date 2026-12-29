@@ -20,6 +20,23 @@ const TITLES: Record<Page, string> = {
   setup: 'Check setup',
 };
 
+const ICONS: Record<Page, string> = {
+  settings: 'M4 8h9m4 0h3M4 16h3m4 0h9M15 6v4M9 14v4',
+  models: 'M7 7h10v10H7zM10 3v4m4-4v4m-4 10v4m4-4v4M3 10h4m-4 4h4m10-4h4m-4 4h4',
+  permissions: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
+  activity: 'M3 12h4l3-7 4 14 3-7h4',
+  setup: 'M12 3a9 9 0 100 18 9 9 0 000-18M8 12l3 3 5-6',
+};
+const APP_NAMES: Record<string, string> = {
+  firefox: 'Firefox',
+  code: 'VS Code',
+  devenv: 'Visual Studio',
+  notepad: 'Notepad',
+  explorer: 'File Explorer',
+  msedge: 'Edge',
+  chrome: 'Chrome',
+  winword: 'Word',
+};
 const SUGGESTED_MODELS = ['qwen3.5:9b', 'qwen3.5:4b'];
 const APPS = ['firefox', 'code', 'devenv', 'notepad', 'explorer', 'msedge', 'chrome', 'winword'];
 const DOMAINS = ['mail.google.com', 'github.com', 'youtube.com', 'google.com', 'duckduckgo.com'];
@@ -35,6 +52,7 @@ export class Panel {
 
   protected readonly pages = PAGES;
   protected readonly titles = TITLES;
+  protected readonly icons = ICONS;
   protected readonly filters = FILTERS;
   protected readonly page = signal<Page>('setup');
   protected readonly config = signal<Config | null>(null);
@@ -72,6 +90,10 @@ export class Panel {
   constructor() {
     const destroy = inject(DestroyRef);
     void this.connect(destroy);
+  }
+
+  protected label(app: string): string {
+    return APP_NAMES[app] ?? app;
   }
 
   protected async open(page: Page): Promise<void> {
