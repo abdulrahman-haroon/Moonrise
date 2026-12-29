@@ -3,7 +3,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use ishara_adapters::ollama::Ollama;
-use ishara_adapters::speech::{Segmenter, Transcriber};
+use ishara_adapters::speech::{Segmenter, Transcriber, wake_hint};
 use ishara_core::Planner;
 use ishara_domain::action::Action;
 use ishara_domain::router::wake;
@@ -185,8 +185,7 @@ fn wake_bench(
         for chunk in audio.chunks(1600) {
             for utterance in segmenter.push(chunk) {
                 let start = Instant::now();
-                let text = transcriber
-                    .transcribe(&utterance, &format!("The assistant is called {name}."))?;
+                let text = transcriber.transcribe(&utterance, &wake_hint(name))?;
                 let seconds = start.elapsed().as_secs_f32();
                 println!("{seconds:.2}s {text:?} -> {:?}", wake(&text, name));
                 heard += 1;

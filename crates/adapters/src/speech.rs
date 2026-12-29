@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SampleFormat, SizedSample};
+use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
 use whisper_rs::{
     FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperVadContext,
     WhisperVadContextParams, WhisperVadParams,
@@ -17,7 +18,7 @@ const PAUSE: usize = RATE as usize * 6 / 10;
 const LONGEST: usize = RATE as usize * 15;
 const SHORTEST: usize = RATE as usize * 2 / 10;
 const SHORT_CONTEXT: i32 = 768;
-const QUIETEST: f32 = 0.008;
+const QUIETEST: f32 = 0.002;
 
 #[derive(Default)]
 pub struct Segmenter {
@@ -102,10 +103,16 @@ fn device_name(device: &cpal::Device) -> Option<String> {
     device.description().ok().map(|d| d.name().to_owned())
 }
 
+pub fn wake_hint(name: &str) -> String {
+    format!("{name}, hi. Hey {name}, how are you? Thanks, {name}.")
+}
+
 pub struct Recorder {
     _stream: cpal::Stream,
     samples: Arc<Mutex<Vec<f32>>>,
     rate: u32,
+    lost: Arc<AtomicBool>,
+    substitute_for: Option<String>,
 }
 
 fn stream<T>(
@@ -113,6 +120,7 @@ fn stream<T>(
     config: cpal::StreamConfig,
     samples: Arc<Mutex<Vec<f32>>>,
     level: impl Fn(f32) + Send + 'static,
+    lost: Arc<AtomicBool>,
 ) -> Result<cpal::Stream, cpal::Error>
 where
     T: SizedSample,
@@ -136,7 +144,15 @@ where
                 buffer.extend(mono);
             }
         },
-        |error| eprintln!("microphone: {error}"),
+        move |error| {
+            if matches!(
+                error.kind(),
+                ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated
+            ) {
+                lost.store(true, Ordering::Relaxed);
+            }
+            eprintln!("microphone: {error}");
+        },
         None,
     )
 }
@@ -160,6 +176,8 @@ impl Recorder {
             .input_devices()
             .map_err(failed)?
             .find(|d| device_name(d).as_deref() == Some(microphone));
+        let substitute_for =
+            (chosen.is_none() && !microphone.is_empty()).then(|| microphone.to_owned());
         let device = chosen
             .or_else(|| host.default_input_device())
             .ok_or("I cannot find a microphone")?;
@@ -169,11 +187,13 @@ impl Recorder {
         let rate = config.sample_rate;
         let samples = Arc::new(Mutex::new(Vec::new()));
         let buffer = samples.clone();
+        let lost = Arc::new(AtomicBool::new(false));
+        let flag = lost.clone();
         let stream = match format {
-            SampleFormat::F32 => stream::<f32>(&device, config, buffer, level),
-            SampleFormat::I16 => stream::<i16>(&device, config, buffer, level),
-            SampleFormat::I32 => stream::<i32>(&device, config, buffer, level),
-            SampleFormat::U16 => stream::<u16>(&device, config, buffer, level),
+            SampleFormat::F32 => stream::<f32>(&device, config, buffer, level, flag),
+            SampleFormat::I16 => stream::<i16>(&device, config, buffer, level, flag),
+            SampleFormat::I32 => stream::<i32>(&device, config, buffer, level, flag),
+            SampleFormat::U16 => stream::<u16>(&device, config, buffer, level, flag),
             other => return Err(format!("Unsupported microphone format {other}")),
         }
         .map_err(failed)?;
@@ -182,7 +202,17 @@ impl Recorder {
             _stream: stream,
             samples,
             rate,
+            lost,
+            substitute_for,
         })
+    }
+
+    pub fn stale(&self) -> bool {
+        self.lost.load(Ordering::Relaxed)
+            || self
+                .substitute_for
+                .as_ref()
+                .is_some_and(|wanted| Self::microphones().contains(wanted))
     }
 
     pub fn finish(self) -> Vec<f32> {
@@ -283,6 +313,15 @@ impl Transcriber {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speech_from_a_quiet_microphone_is_kept() {
+        let tone = |seconds: f32, level: f32| vec![level; (RATE as f32 * seconds) as usize];
+        let mut segmenter = Segmenter::default();
+        segmenter.push(&tone(3.0, 0.0002));
+        assert!(segmenter.push(&tone(0.6, 0.004)).is_empty());
+        assert_eq!(segmenter.push(&tone(1.0, 0.0002)).len(), 1);
+    }
 
     #[test]
     fn resampling_keeps_duration() {

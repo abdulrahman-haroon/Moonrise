@@ -3,7 +3,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ishara_adapters::speech::{Recorder, Segmenter, Transcriber, loudness};
+use ishara_adapters::speech::{Recorder, Segmenter, Transcriber, loudness, wake_hint};
 use ishara_core::{Orb, View};
 use ishara_domain::router::{Control, Route, route, wake};
 use serde::Serialize;
@@ -13,6 +13,7 @@ use crate::engine::{Command, Handle};
 
 const TICK: Duration = Duration::from_millis(100);
 const FOLLOW_UP: Duration = Duration::from_secs(8);
+const REOPEN: Duration = Duration::from_secs(5);
 
 enum Message {
     Press,
@@ -88,6 +89,8 @@ struct Listener {
     recording: Option<(Recorder, Option<u64>)>,
     name: Option<String>,
     ears: Option<(Recorder, Segmenter)>,
+    check_ears_at: Instant,
+    deaf_reported: bool,
     muted: bool,
     speaking: bool,
     attending: Option<Instant>,
@@ -119,6 +122,7 @@ impl Listener {
     }
 
     fn handle(&mut self, message: Message) {
+        self.check_ears_at = Instant::now();
         match message {
             Message::Model(next) => {
                 if next != self.model {
@@ -171,8 +175,7 @@ impl Listener {
         let Some(name) = self.name.clone() else {
             return;
         };
-        let hint = format!("The assistant is called {name}.");
-        let text = match self.transcribe(audio, &hint) {
+        let text = match self.transcribe(audio, &wake_hint(&name)) {
             Ok(text) if !text.is_empty() => text,
             Ok(_) => return,
             Err(reason) => return self.engine.send(Command::Failed(reason)),
@@ -204,18 +207,33 @@ impl Listener {
         }
     }
 
+    fn check_ears(&mut self) {
+        self.check_ears_at = Instant::now() + REOPEN;
+        if self.ears.as_ref().is_some_and(|(r, _)| r.stale()) {
+            self.ears = None;
+        }
+        if self.ears.is_some() {
+            return;
+        }
+        match Recorder::start(&self.microphone, |_| {}) {
+            Ok(recorder) => {
+                self.ears = Some((recorder, Segmenter::default()));
+                self.deaf_reported = false;
+            }
+            Err(reason) if !self.deaf_reported => {
+                self.deaf_reported = true;
+                self.engine.send(Command::Failed(reason));
+            }
+            Err(_) => {}
+        }
+    }
+
     fn tick(&mut self) {
         if self.name.is_none() || self.muted {
             self.ears = None;
             self.attend(false);
-        } else if self.ears.is_none() {
-            match Recorder::start(&self.microphone, |_| {}) {
-                Ok(recorder) => self.ears = Some((recorder, Segmenter::default())),
-                Err(reason) => {
-                    self.name = None;
-                    self.engine.send(Command::Failed(reason));
-                }
-            }
+        } else if Instant::now() >= self.check_ears_at {
+            self.check_ears();
         }
         let deaf = self.recording.is_some() || self.speaking;
         let mut heard = Vec::new();
@@ -260,6 +278,8 @@ pub fn start(app: AppHandle, engine: Handle, folder: PathBuf, model: String) -> 
             recording: None,
             name: None,
             ears: None,
+            check_ears_at: Instant::now(),
+            deaf_reported: false,
             muted: false,
             speaking: false,
             attending: None,
