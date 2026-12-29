@@ -40,6 +40,18 @@ select {
   white-space: nowrap;
   cursor: pointer;
 }
+input[type='text'],
+textarea {
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
 button.primary {
   background: var(--accent);
   border-color: var(--accent);

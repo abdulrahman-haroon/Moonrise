@@ -133,6 +133,12 @@ export class Panel {
     });
   }
 
+  private async save(change: Partial<Config>): Promise<void> {
+    this.message.set('');
+    await this.update(change);
+    if (!this.message()) this.message.set('Saved');
+  }
+
   protected toggle(list: 'apps' | 'domains', value: string, on: boolean): void {
     const permissions = this.config()?.permissions;
     if (!permissions) return;
@@ -140,13 +146,17 @@ export class Panel {
     void this.update({ permissions: { ...permissions, [list]: on ? [...kept, value] : kept } });
   }
 
-  protected forgetName(): void {
-    void this.update({ nickname: '', wake: false });
+  protected rename(value: string): void {
+    const nickname = value.trim();
+    void this.save({ nickname, wake: nickname !== '' });
   }
 
-  protected forget(preference: string): void {
-    const kept = this.config()?.preferences.filter((p) => p !== preference);
-    if (kept) void this.update({ preferences: kept });
+  protected describe(value: string): void {
+    const preferences = value
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== '');
+    void this.save({ preferences });
   }
 
   protected async pull(name: string): Promise<void> {

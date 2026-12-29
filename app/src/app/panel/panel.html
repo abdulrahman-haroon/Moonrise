@@ -244,16 +244,29 @@
 
       @case ('settings') {
         <section class="group">
-          <h2>Voice</h2>
+          <h2>Wake name</h2>
           <ul class="list">
+            <li class="between">
+              <input
+                #name
+                type="text"
+                maxlength="30"
+                aria-label="Wake name"
+                placeholder="For example Nova"
+                [value]="config()?.nickname ?? ''"
+                (keydown.enter)="rename(name.value)"
+              />
+              <button type="button" class="primary" (click)="rename(name.value)">Save</button>
+            </li>
             @if (config()?.nickname; as nickname) {
               <li>
                 <label class="between">
                   <span
                     ><b>Listen for “{{ nickname }}”</b
                     ><span class="hint"
-                      >The microphone stays on and everything is checked on this PC. Mute from the
-                      tray icon.</span
+                      >Say “{{ nickname }}” and then what you want, with no key. Other talk is
+                      ignored. The microphone stays on, is checked only on this PC and can be muted
+                      from the tray.</span
                     ></span
                   >
                   <input
@@ -265,31 +278,30 @@
                   />
                 </label>
               </li>
-              <li class="between">
-                <span>Name</span>
-                <button type="button" class="danger" (click)="forgetName()">Forget name</button>
-              </li>
             } @else {
               <li>
-                <b>No name yet</b
-                ><span class="hint"
-                  >Hold the talk key and say “your name is Nova”, or any name you like.</span
-                >
+                <span class="hint">Save a name to talk to it without holding a key.</span>
               </li>
             }
           </ul>
         </section>
         <section class="group">
-          <h2>What it remembers</h2>
+          <h2>About you</h2>
           <ul class="list">
-            @for (preference of config()?.preferences; track preference) {
-              <li class="between">
-                <span>{{ preference }}</span>
-                <button type="button" class="danger" (click)="forget(preference)">Delete</button>
-              </li>
-            } @empty {
-              <li><span class="hint">Say “remember that I fly from Dublin”.</span></li>
-            }
+            <li>
+              <textarea
+                #about
+                rows="5"
+                maxlength="1000"
+                aria-label="About you, one fact per line"
+                placeholder="One fact per line, for example&#10;I fly from Dublin&#10;I prefer prices in euros"
+                [value]="config()?.preferences?.join('\n') ?? ''"
+              ></textarea>
+            </li>
+            <li class="between">
+              <span class="hint">Stored on this PC and given to the local model.</span>
+              <button type="button" class="primary" (click)="describe(about.value)">Save</button>
+            </li>
           </ul>
         </section>
         <section class="group">
