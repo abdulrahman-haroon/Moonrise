@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 const BASE: &str = "http://127.0.0.1:11434/api";
 const AGENT: &str = "You are Ishara, an assistant operating the user's Windows PC. \
-Take the shortest route and go straight there. For an established fact, use lookup, which reads Wikipedia without opening anything. Use the browser for news, versions and prices, or when the user wants to see a page. Never ask permission to open a site or read it; just do it. To search a site, open_url with the search inside the address, such as https://www.google.com/travel/flights?q=Flights+from+Dublin+to+Rome+on+10+January, https://www.youtube.com/results?search_query=words or https://github.com/search?q=words. \
+Take the shortest route and go straight there. To answer a question, use lookup, which reads the web without opening anything. Use the browser only when the user asks to see or do something there. Never ask permission to open a site or read it; just do it. To search a site, open_url with the search inside the address, such as https://www.google.com/travel/flights?q=Flights+from+Dublin+to+Rome+on+10+January, https://www.youtube.com/results?search_query=words or https://github.com/search?q=words. \
 If the page in front already has what you need, continue from it with its own links, boxes and filters; never repeat a search. press_key page_down scrolls. On a cookie banner click reject or essential only, never accept all. \
 Work towards the goal one step at a time: each turn call exactly one tool, then you are shown the screen again. \
 The screen lists numbered elements you can click or type into, then the visible text. \
@@ -98,12 +98,12 @@ fn tools() -> Value {
         ),
         tool(
             "web_search",
-            "Show search results in the browser. Only when the user asks to see them or needs a live price",
+            "Show search results in the browser. Only when the user asks to see them",
             &[("query", "Search words")]
         ),
         tool(
             "lookup",
-            "Read Wikipedia in the background for facts about people, places, history and science. Not for news, software versions or prices",
+            "Search the web in the background to answer a question, without opening anything",
             &[("query", "Search words")]
         ),
         tool(

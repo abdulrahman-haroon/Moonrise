@@ -4,7 +4,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use ishara_domain::action::Action;
@@ -84,10 +84,17 @@ fn needs_window(action: &Action) -> bool {
     )
 }
 
+fn figures(text: &str) -> HashSet<String> {
+    text.split(|c: char| !c.is_ascii_digit() && c != '.' && c != ',')
+        .map(|run| run.trim_matches(['.', ',']).replace(',', ""))
+        .filter(|run| !run.is_empty())
+        .collect()
+}
+
 fn words(view: &View) -> Option<String> {
     match view.state {
         Orb::Listening | Orb::Idle | Orb::Muted => None,
-        Orb::Replying if view.line.len() > BUBBLE_TEXT => None,
+        Orb::Replying if view.line.len() > BUBBLE_TEXT || view.note.is_some() => None,
         Orb::Confirm => Some("Shall I go ahead?".to_owned()),
         Orb::Executing => view
             .steps
@@ -435,6 +442,11 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
     }
 
     fn answer(&mut self, job: &Job, text: &str) {
+        self.settle(job, text);
+        self.show(View::new(Orb::Replying, text).local());
+    }
+
+    fn settle(&mut self, job: &Job, text: &str) {
         self.asked = text.trim_end().ends_with('?');
         self.log(&job.goal, None, "read", text);
         self.earlier = Some(format!(
@@ -442,7 +454,6 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             job.goal
         ));
         self.advance(Phase::Done);
-        self.show(View::new(Orb::Replying, text).local());
     }
 
     fn within_rate(&mut self) -> bool {
@@ -477,6 +488,25 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         let response = self.perform(&action, window, &job).await;
         self.advance(Phase::Verifying);
         match response {
+            Ok(Response::Answer { text, source }) => {
+                self.log(&job.goal, Some(&action), &tier, "done");
+                self.cite(&job, &text, &source);
+                None
+            }
+            Ok(Response::Found { text, source }) => {
+                self.log(&job.goal, Some(&action), &tier, "done");
+                self.summarise(&job, &text, &source).await;
+                None
+            }
+            Ok(Response::Failed { reason }) | Err(reason)
+                if matches!(action, Action::Lookup { .. }) =>
+            {
+                self.log(&job.goal, Some(&action), &tier, &reason);
+                self.advance(Phase::Done);
+                let line = format!("I could not look that up. {reason}");
+                self.show(View::new(Orb::Error, &line));
+                None
+            }
             Ok(Response::Shot { image }) => {
                 self.log(&job.goal, Some(&action), &tier, "done");
                 self.show(View::new(Orb::Thinking, "Reading the screen").local());
@@ -605,6 +635,28 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             },
             Err(reason) => self.stuck(&job, &reason, "").await,
         }
+    }
+
+    async fn summarise(&mut self, job: &Job, found: &str, source: &str) {
+        self.show(View::new(Orb::Thinking, "Reading").note(&job.goal));
+        match self.planner.read(&job.goal, found).await.as_deref() {
+            Ok([Action::Reply { text }]) => {
+                if figures(text).is_subset(&figures(&format!("{} {found}", job.goal))) {
+                    self.cite(job, text, source);
+                } else {
+                    let unsure = "I found pages on that, but no figure I can rely on.";
+                    self.cite(job, unsure, source);
+                }
+            }
+            _ => self.cite(job, "I could not get an answer from what I found.", source),
+        }
+    }
+
+    fn cite(&mut self, job: &Job, text: &str, source: &str) {
+        self.settle(job, text);
+        let mut view = View::new(Orb::Replying, text).note(&format!("Source: {source}"));
+        view.leaves_pc = Some(true);
+        self.show(view);
     }
 
     fn finish(&mut self, job: &Job) {

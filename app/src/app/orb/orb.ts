@@ -60,7 +60,7 @@ export class Orb {
       case 'error':
         return true;
       case 'replying':
-        return view.choices.length > 0 || view.line.length > BUBBLE_TEXT;
+        return view.choices.length > 0 || !!view.note || view.line.length > BUBBLE_TEXT;
       default:
         return view.choices.length > 0;
     }

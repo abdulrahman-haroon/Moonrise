@@ -409,3 +409,54 @@ async fn a_numbered_click_on_a_risky_button_still_asks() {
     assert!(world.lock().unwrap().ran.is_empty());
     assert_eq!(last(&world).state, Orb::Confirm);
 }
+
+fn found() -> Response {
+    Response::Found {
+        text: "Release notes: version 1.90 is out".to_owned(),
+        source: "example.com (via Bing)".to_owned(),
+    }
+}
+
+async fn ask_with(answer: &str, response: Response) -> Shared {
+    let reply = Action::Reply {
+        text: answer.to_owned(),
+    };
+    let (mut engine, world) = engine(vec![Ok(vec![reply])], vec![response]);
+    say(&mut engine, "what is the newest version").await;
+    world
+}
+
+#[tokio::test]
+async fn a_question_is_answered_here_with_its_source() {
+    let world = ask_with("Version 1.90 is the newest.", found()).await;
+    let world = world.lock().unwrap();
+    assert!(matches!(world.ran.as_slice(), [Action::Lookup { .. }]));
+    let shown = world.views.last().unwrap();
+    assert_eq!(shown.line, "Version 1.90 is the newest.");
+    assert_eq!(
+        shown.note.as_deref(),
+        Some("Source: example.com (via Bing)")
+    );
+}
+
+#[tokio::test]
+async fn a_figure_that_was_not_found_is_not_shown() {
+    let world = ask_with("Version 2.5 is the newest.", found()).await;
+    let world = world.lock().unwrap();
+    assert!(!world.views.last().unwrap().line.contains("2.5"));
+}
+
+#[tokio::test]
+async fn a_failed_lookup_says_so_and_opens_nothing() {
+    let failed = Response::Failed {
+        reason: "The connection failed".to_owned(),
+    };
+    let world = ask_with("Version 3 is the newest.", failed).await;
+    let world = world.lock().unwrap();
+    assert_eq!(world.ran.len(), 1);
+    assert!(world.planned.is_empty());
+    assert_eq!(
+        world.views.last().unwrap().line,
+        "I could not look that up. The connection failed"
+    );
+}

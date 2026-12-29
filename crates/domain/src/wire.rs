@@ -38,6 +38,14 @@ pub enum Response {
     Content {
         text: String,
     },
+    Found {
+        text: String,
+        source: String,
+    },
+    Answer {
+        text: String,
+        source: String,
+    },
     Observation {
         text: String,
         elements: Vec<String>,
