@@ -113,16 +113,16 @@ body.overlay {
 .say {
   position: fixed;
   left: 50%;
-  top: 122px;
-  width: min(560px, calc(100vw - 40px));
-  max-height: calc(100vh - 140px);
+  top: 134px;
+  width: min(440px, calc(100vw - 40px));
+  max-height: calc(100vh - 152px);
   overflow: auto;
   translate: -50% 0;
-  padding: 22px 30px 20px;
+  padding: 16px 20px 14px;
   text-align: center;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 28px;
+  border-radius: 18px;
   box-shadow: 0 8px 18px #0b2a6b40;
   visibility: hidden;
   opacity: 0;
@@ -143,7 +143,7 @@ body.overlay {
 }
 .say .line {
   font:
-    350 25px/1.25 'Segoe UI Variable Display',
+    400 17px/1.4 'Segoe UI Variable Display',
     'Segoe UI',
     sans-serif;
   overflow-wrap: anywhere;
@@ -194,34 +194,6 @@ body.overlay {
   gap: 10px;
   justify-content: center;
   margin: 10px 0;
-}
-.steps {
-  list-style: none;
-  margin: 12px auto 0;
-  padding: 0;
-  width: fit-content;
-  max-width: 100%;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-.steps li {
-  color: var(--muted);
-}
-.steps li::before {
-  content: '·';
-  display: inline-block;
-  width: 22px;
-}
-.steps li.past::before {
-  content: '✓';
-  color: var(--ok);
-}
-.steps li.current {
-  color: var(--text);
-  font-weight: 600;
-}
-.steps li.current::before {
-  content: '▸';
 }
 .where {
   font-size: 12px;

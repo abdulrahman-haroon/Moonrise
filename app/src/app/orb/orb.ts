@@ -15,7 +15,8 @@ import { BRIDGE, Config, IDLE, OrbState, View } from '../bridge';
 import { OrbRenderer } from './renderer';
 
 const IDLE_HEIGHT = 190;
-const OVERLAY_TOP = 122;
+const OVERLAY_TOP = 134;
+const BUBBLE_TEXT = 150;
 const MARGIN = 40;
 const COLLAPSE_MS = 450;
 
@@ -47,10 +48,20 @@ export class Orb {
     if (this.muted()) return 'muted';
     return this.listening() ? 'listening' : this.view().state;
   });
-  protected readonly open = computed(() => this.state() !== 'idle' && this.state() !== 'muted');
-  protected readonly words = computed(() =>
-    (this.view().line || (this.listening() ? 'Listening' : '')).split(' '),
-  );
+  private readonly active = computed(() => this.state() !== 'idle' && this.state() !== 'muted');
+  protected readonly card = computed(() => {
+    const view = this.view();
+    switch (this.state()) {
+      case 'confirm':
+      case 'error':
+        return true;
+      case 'replying':
+        return view.choices.length > 0 || view.line.length > BUBBLE_TEXT;
+      default:
+        return view.choices.length > 0;
+    }
+  });
+  protected readonly words = computed(() => this.view().line.split(' '));
 
   private linger?: ReturnType<typeof setTimeout>;
   private shrink?: ReturnType<typeof setTimeout>;
@@ -71,7 +82,8 @@ export class Orb {
       });
     });
     effect(() => {
-      this.open();
+      this.active();
+      this.card();
       this.fit();
     });
   }
@@ -86,10 +98,6 @@ export class Orb {
 
   protected pick(number: number): void {
     void this.bridge.call('pick', { number, question: this.view().question });
-  }
-
-  protected stop(): void {
-    void this.bridge.call('stop');
   }
 
   private async connect(destroy: DestroyRef): Promise<void> {
@@ -141,8 +149,9 @@ export class Orb {
     clearTimeout(this.shrink);
     const apply = (height: number, visible: boolean) =>
       void this.bridge.call('fit', { height, visible });
-    if (this.open()) {
-      apply(OVERLAY_TOP + this.say().nativeElement.offsetHeight + MARGIN, true);
+    if (this.active()) {
+      const card = this.card() ? OVERLAY_TOP + this.say().nativeElement.offsetHeight : 0;
+      apply(Math.max(IDLE_HEIGHT, card + MARGIN), true);
     } else {
       this.shrink = setTimeout(() => apply(IDLE_HEIGHT, false), COLLAPSE_MS);
     }

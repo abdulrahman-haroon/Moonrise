@@ -3,8 +3,10 @@
 </div>
 @if (state() === 'muted') {
   <p class="tag">Muted</p>
+} @else if (!card() && view().leaves_pc) {
+  <p class="tag">Leaves this PC</p>
 }
-<section #say class="say" [class.open]="open()" aria-label="Ishara" aria-live="polite">
+<section #say class="say" [class.open]="card()" aria-label="Ishara" aria-live="polite">
   <p class="line">
     @for (word of words(); track $index) {
       <span>{{ word }} </span>
@@ -34,14 +36,6 @@
       <button type="button" (click)="deny()">Cancel</button>
     </div>
     <p class="note">Or hold Ctrl+Alt+Period and say “confirm”.</p>
-  }
-  @if (view().state === 'executing') {
-    <ul class="steps">
-      @for (step of view().steps; track $index) {
-        <li [class.past]="$index < view().at" [class.current]="$index === view().at">{{ step }}</li>
-      }
-    </ul>
-    <div class="actions"><button type="button" (click)="stop()">Stop</button></div>
   }
   @if (view().leaves_pc !== null) {
     <p class="where" [class.out]="view().leaves_pc">

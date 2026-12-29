@@ -32,6 +32,7 @@ describe('Orb', () => {
 
   beforeEach(() => {
     calls.length = 0;
+    listeners.clear();
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -54,6 +55,25 @@ describe('Orb', () => {
     show({ ...IDLE, state: 'replying', line: 'Hello' });
     fixture.detectChanges();
     await vi.waitFor(() => expect(lastFit()).toMatchObject({ visible: true }));
+    fixture.destroy();
+  });
+
+  it('opens a card only for what needs reading or a click', async () => {
+    const fixture = TestBed.createComponent(Orb);
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(calls.map(([command]) => command)).toContain('initial'));
+    await fixture.whenStable();
+    const open = () => (fixture.nativeElement as HTMLElement).querySelector('.say.open');
+    const see = (view: View) => {
+      show(view);
+      fixture.detectChanges();
+      return open();
+    };
+
+    expect(see({ ...IDLE, state: 'executing', line: 'Working' })).toBeNull();
+    expect(see({ ...IDLE, state: 'replying', line: 'Done' })).toBeNull();
+    expect(see({ ...IDLE, state: 'replying', line: 'word '.repeat(60) })).not.toBeNull();
+    expect(see({ ...IDLE, state: 'confirm', line: 'Go ahead?', question: 1 })).not.toBeNull();
     fixture.destroy();
   });
 });
