@@ -203,22 +203,24 @@ pub fn wake(heard: &str, name: &str) -> Option<String> {
         w.trim_matches(|c: char| !c.is_alphanumeric())
             .to_lowercase()
     };
-    let skip = words
-        .first()
-        .is_some_and(|w| matches!(bare(w).as_str(), "hey" | "hi" | "ok" | "okay"));
-    let rest = &words[usize::from(skip)..];
-    if name.is_empty() || rest.len() < name.len() {
+    if name.is_empty() {
         return None;
     }
-    let called = close(
-        &rest[..name.len()]
-            .iter()
-            .map(|w| bare(w))
-            .collect::<Vec<_>>()
-            .join(" "),
-        &name.join(" "),
-    );
-    called.then(|| rest[name.len()..].join(" "))
+    let mut rest = words.as_slice();
+    let mut called = false;
+    loop {
+        let skip = rest
+            .first()
+            .is_some_and(|w| matches!(bare(w).as_str(), "hey" | "hi" | "ok" | "okay"));
+        let said = &rest[usize::from(skip)..];
+        let first: Vec<String> = said.iter().take(name.len()).map(|w| bare(w)).collect();
+        if said.len() < name.len() || !close(&first.join(" "), &name.join(" ")) {
+            break;
+        }
+        rest = &said[name.len()..];
+        called = true;
+    }
+    called.then(|| rest.join(" "))
 }
 
 fn address(target: &str) -> Option<String> {
@@ -453,6 +455,11 @@ mod tests {
             Some("open Firefox.".to_owned())
         );
         assert_eq!(wake("Nova.", "Nova"), Some(String::new()));
+        assert_eq!(wake("Nova, Nova.", "Nova"), Some(String::new()));
+        assert_eq!(
+            wake("Nova, hey Nova, open Firefox", "Nova"),
+            Some("open Firefox".to_owned())
+        );
         assert_eq!(
             wake("Noba what time is it", "Nova"),
             Some("what time is it".to_owned())
