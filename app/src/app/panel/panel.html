@@ -146,9 +146,10 @@
               <label class="between">
                 <span>{{ name }}</span>
                 <input
+                  #box
                   type="checkbox"
                   [checked]="config()?.permissions?.apps?.includes(name)"
-                  (change)="toggle('apps', name, $any($event.target).checked)"
+                  (change)="toggle('apps', name, box.checked)"
                 />
               </label>
             </li>
@@ -161,9 +162,10 @@
               <label class="between">
                 <span>{{ name }}</span>
                 <input
+                  #box
                   type="checkbox"
                   [checked]="config()?.permissions?.domains?.includes(name)"
-                  (change)="toggle('domains', name, $any($event.target).checked)"
+                  (change)="toggle('domains', name, box.checked)"
                 />
               </label>
             </li>
@@ -228,9 +230,10 @@
                 ></span
               >
               <input
+                #box
                 type="checkbox"
                 [checked]="config()?.read_aloud"
-                (change)="update({ read_aloud: $any($event.target).checked })"
+                (change)="update({ read_aloud: box.checked })"
               />
             </label>
           </li>
@@ -242,9 +245,10 @@
                 ></span
               >
               <input
+                #box
                 type="checkbox"
                 [checked]="config()?.reduce_motion"
-                (change)="update({ reduce_motion: $any($event.target).checked })"
+                (change)="update({ reduce_motion: box.checked })"
               />
             </label>
           </li>
