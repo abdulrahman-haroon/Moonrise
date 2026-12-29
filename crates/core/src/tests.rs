@@ -229,7 +229,7 @@ async fn reading_the_screen_can_only_produce_an_answer() {
     say(&mut engine, "summarise this page for me").await;
     let world = world.lock().unwrap();
     assert_eq!(world.ran, [Action::ReadWindow {}]);
-    assert_eq!(world.views.last().unwrap().state, Orb::Error);
+    assert!(world.views.last().unwrap().line.ends_with('?'));
     assert_eq!(world.planned[1].0, "summarise this page for me");
 }
 
@@ -262,10 +262,11 @@ async fn actions_are_rate_limited() {
 
 #[tokio::test]
 async fn a_planner_failure_is_reported_and_the_log_is_redacted() {
-    let (mut engine, world) = engine(vec![Err("Ollama is not running".into())], vec![]);
+    let (mut engine, world) = engine(vec![Err("Ollama is not running".into()); 3], vec![]);
     say(&mut engine, "tell sam@example.com I am late").await;
     let world = world.lock().unwrap();
-    assert_eq!(world.views.last().unwrap().line, "Ollama is not running");
+    let line = &world.views.last().unwrap().line;
+    assert!(line.starts_with("Ollama is not running"));
     assert!(world.log[0].heard.contains("s•••@example.com"));
 }
 
@@ -317,8 +318,51 @@ async fn a_step_that_cannot_be_confirmed_stops_the_job() {
     let (mut engine, world) = engine(vec![], vec![failed]);
     say(&mut engine, "open A").await;
     assert_eq!(world.lock().unwrap().ran, [open("A")]);
-    assert_eq!(last(&world).state, Orb::Error);
-    assert!(last(&world).line.contains("an empty page"));
+    assert_eq!(last(&world).state, Orb::Replying);
+    assert!(last(&world).line.ends_with('?'));
+}
+
+#[tokio::test]
+async fn a_failed_command_is_tried_another_way() {
+    let failed = Response::Failed {
+        reason: "no such app".to_owned(),
+    };
+    let found = Ok(vec![open("B")]);
+    let done = Ok(vec![Action::Reply {
+        text: "Opened B instead".to_owned(),
+    }]);
+    let (mut engine, world) = engine(vec![found, done], vec![failed]);
+    say(&mut engine, "open A").await;
+    assert_eq!(world.lock().unwrap().ran, [open("A"), open("B")]);
+    assert_eq!(last(&world).line, "Opened B instead");
+}
+
+#[tokio::test]
+async fn a_refused_proposal_is_not_run_but_the_job_goes_on() {
+    let blocked = Ok(vec![Action::OpenUrl {
+        url: "https://www.paypal.com".to_owned(),
+    }]);
+    let done = Ok(vec![Action::Reply {
+        text: "Skipped the bank".to_owned(),
+    }]);
+    let (mut engine, world) = engine(vec![blocked, done], vec![]);
+    say(&mut engine, "find me a flight to Rome and tell me").await;
+    assert!(world.lock().unwrap().ran.is_empty());
+    assert_eq!(last(&world).line, "Skipped the bank");
+}
+
+#[tokio::test]
+async fn yes_answers_a_question_from_the_agent() {
+    let ask = Ok(vec![Action::Reply {
+        text: "Which day?".to_owned(),
+    }]);
+    let done = Ok(vec![Action::Reply {
+        text: "Noted".to_owned(),
+    }]);
+    let (mut engine, world) = engine(vec![ask, done], vec![]);
+    say(&mut engine, "find me a flight to Rome and tell me").await;
+    say(&mut engine, "yes").await;
+    assert_eq!(last(&world).line, "Noted");
 }
 
 #[tokio::test]

@@ -69,6 +69,7 @@ pub struct Engine<P, E, A> {
     recent: VecDeque<Instant>,
     said: Option<String>,
     earlier: Option<String>,
+    asked: bool,
     show: Box<dyn Fn(View) + Send>,
 }
 
@@ -127,6 +128,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             recent: VecDeque::new(),
             said: None,
             earlier: None,
+            asked: false,
             show: Box::new(show),
         }
     }
@@ -209,6 +211,11 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             Route::Nothing => self.nothing_heard(),
             Route::Control(Control::Stop) => self.stopped(),
             Route::Control(Control::Cancel) => self.cancel(),
+            Route::Control(Control::Confirm | Control::Pick(_))
+                if self.asked && self.waiting.is_none() =>
+            {
+                self.start(text, None).await;
+            }
             Route::Control(Control::Confirm) => self.confirm(Consent::HeldKeySpeech, seen).await,
             Route::Control(Control::Pick(number)) => self.pick(number, seen).await,
             Route::Action(action) => self.start(text, Some(action)).await,
@@ -218,6 +225,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
     }
 
     async fn start(&mut self, goal: &str, direct: Option<Action>) {
+        self.asked = false;
         if self.waiting.take().is_some() {
             self.log(goal, None, "none", "replaced an unanswered question");
             self.session = Session::default();
@@ -270,7 +278,16 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 match evaluate(action.clone(), &context) {
                     Verdict::Refuse(reason) => {
                         self.log(&job.goal, Some(&action), "blocked", &reason);
-                        return self.fail_quietly(&reason);
+                        if !job.agent {
+                            return self.fail_quietly(&reason);
+                        }
+                        job.failures += 1;
+                        if job.failures >= MAX_FAILURES {
+                            return self.stuck(&job, &reason, "").await;
+                        }
+                        job.history
+                            .push(format!("{} was refused: {reason}", action.summary()));
+                        job.queue.clear();
                     }
                     Verdict::Ask(pending) => {
                         return self.ask(Waiting::Approval {
@@ -340,28 +357,26 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         {
             Ok(actions) => actions,
             Err(reason) => {
-                if job.turns > 1 {
-                    self.wrap_up(job, &screen).await;
-                } else {
-                    self.fail(&job.goal, None, &reason);
+                job.failures += 1;
+                if job.failures < MAX_FAILURES {
+                    job.history.push(format!("That reply failed: {reason}"));
+                    return true;
                 }
+                self.stuck(job, &reason, &screen).await;
                 return false;
             }
         };
         if actions.is_empty() {
             if job.turns == 1 {
-                self.fail(&job.goal, None, "I do not know how to do that yet");
+                self.stuck(job, "I do not know how to do that yet", &screen)
+                    .await;
             } else {
                 self.finish(job);
             }
             return false;
         }
         if actions.len() > MAX_STEPS {
-            self.fail(
-                &job.goal,
-                None,
-                "That needs too many steps, so I did not start",
-            );
+            self.stuck(job, "That needs too many steps", &screen).await;
             return false;
         }
         for mut action in actions {
@@ -401,11 +416,26 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         let content = format!("{}\n{screen}", job.history.join("\n"));
         match self.planner.read(&job.goal, &content).await.as_deref() {
             Ok([Action::Reply { text }]) => self.answer(job, text),
-            _ => self.fail(&job.goal, None, "I could not finish that"),
+            _ => self.stuck(job, "I could not finish that", screen).await,
         }
     }
 
+    async fn stuck(&mut self, job: &Job, reason: &str, screen: &str) {
+        self.log(&job.goal, None, "none", reason);
+        let goal = format!(
+            "{}\n\nThis could not be finished: {reason}. Tell me in one short sentence what got in the way, then ask me one short question about how to go on.",
+            job.goal
+        );
+        let content = format!("{}\n{screen}", job.history.join("\n"));
+        let question = match self.planner.read(&goal, &content).await.as_deref() {
+            Ok([Action::Reply { text }]) if text.contains('?') => text.clone(),
+            _ => format!("{reason}. Should I try another way?"),
+        };
+        self.answer(job, &question);
+    }
+
     fn answer(&mut self, job: &Job, text: &str) {
+        self.asked = text.trim_end().ends_with('?');
         self.log(&job.goal, None, "read", text);
         self.earlier = Some(format!(
             "Earlier the user said \"{}\" and you answered \"{text}\".",
@@ -437,11 +467,8 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         let action = cleared.action().clone();
         let tier = format!("{:?}", cleared.tier()).to_lowercase();
         if !self.within_rate() {
-            self.fail(
-                &job.goal,
-                Some(&action),
-                "Too many actions in a minute, so I stopped",
-            );
+            self.stuck(&job, "That is too many actions in a minute", "")
+                .await;
             return None;
         }
         self.advance(Phase::Executing);
@@ -458,7 +485,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                         self.advance(Phase::Done);
                         self.show(View::new(Orb::Replying, &text).local());
                     }
-                    Err(reason) => self.fail(&job.goal, None, &reason),
+                    Err(reason) => self.stuck(&job, &reason, "").await,
                 }
                 None
             }
@@ -484,24 +511,22 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             }
             Ok(Response::Failed { reason }) | Err(reason) => {
                 job.failures += 1;
-                if job.agent && job.failures < MAX_FAILURES && !reason.contains("I paused") {
-                    self.log(&job.goal, Some(&action), &tier, &reason);
-                    job.history
-                        .push(format!("{} failed: {reason}", action.summary()));
+                self.log(&job.goal, Some(&action), &tier, &reason);
+                job.history
+                    .push(format!("{} failed: {reason}", action.summary()));
+                if job.failures < MAX_FAILURES && !reason.contains("I paused") {
+                    job.agent = true;
                     job.queue.clear();
                     return Some(job);
                 }
-                self.fail(&job.goal, Some(&action), &reason);
+                self.stuck(&job, &reason, "").await;
                 None
             }
             Ok(
                 Response::Window { .. } | Response::Stepped { .. } | Response::Observation { .. },
             ) => {
-                self.fail(
-                    &job.goal,
-                    Some(&action),
-                    "The executor answered out of turn",
-                );
+                self.stuck(&job, "The executor answered out of turn", "")
+                    .await;
                 None
             }
         }
@@ -573,13 +598,12 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                     self.advance(Phase::Done);
                     self.show(View::new(Orb::Replying, text).local());
                 }
-                _ => self.fail(
-                    &job.goal,
-                    None,
-                    "Reading the screen may only produce an answer",
-                ),
+                _ => {
+                    self.stuck(&job, "Reading the screen may only produce an answer", "")
+                        .await;
+                }
             },
-            Err(reason) => self.fail(&job.goal, None, &reason),
+            Err(reason) => self.stuck(&job, &reason, "").await,
         }
     }
 
@@ -700,11 +724,6 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         }
         self.session = Session::default();
         self.show(View::new(Orb::Stopped, "Stopped").note("Nothing else will run."));
-    }
-
-    fn fail(&mut self, goal: &str, action: Option<&Action>, reason: &str) {
-        self.log(goal, action, "none", reason);
-        self.fail_quietly(reason);
     }
 
     fn fail_quietly(&mut self, reason: &str) {
