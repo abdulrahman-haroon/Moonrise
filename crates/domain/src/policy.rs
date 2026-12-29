@@ -39,6 +39,7 @@ const BANK_HOSTS: &[&str] = &[
     "hsbc.com",
     "barclays.co.uk",
 ];
+const LONG_ADDRESS: usize = 300;
 const RISKY_LABELS: &[&str] = &[
     "send",
     "delete",
@@ -46,6 +47,9 @@ const RISKY_LABELS: &[&str] = &[
     "pay",
     "buy",
     "purchase",
+    "book",
+    "checkout",
+    "reserve",
     "order",
     "post",
     "publish",
@@ -253,13 +257,17 @@ fn tier(action: &Action, context: &Context) -> Result<Tier, String> {
             };
             if is_bank(&host) {
                 refuse("I never open banking sites")
-            } else if context.permissions.domains.iter().any(|d| within(&host, d)) {
+            } else if url.len() <= LONG_ADDRESS
+                || context.permissions.domains.iter().any(|d| within(&host, d))
+            {
                 Ok(Tier::Reversible)
             } else {
                 Ok(Tier::Irreversible)
             }
         }
-        Action::WebSearch { .. } | Action::DraftEmail { .. } => Ok(Tier::Reversible),
+        Action::WebSearch { .. } | Action::Lookup { .. } | Action::DraftEmail { .. } => {
+            Ok(Tier::Reversible)
+        }
         Action::SendEmail {} | Action::CodingTask { .. } => Ok(Tier::Irreversible),
         Action::ReadWindow {}
         | Action::ClickElement { .. }
@@ -345,11 +353,14 @@ mod tests {
     }
 
     #[test]
-    fn domains_outside_the_list_need_a_yes() {
-        assert_eq!(judge(url("https://github.com/x"), None), "run");
-        assert_eq!(judge(url("https://gist.github.com"), None), "run");
-        assert_eq!(judge(url("https://evilgithub.com"), None), "ask");
-        assert_eq!(judge(url("https://github.com.evil.io"), None), "ask");
+    fn sites_open_without_asking_unless_the_address_carries_a_lot() {
+        let long = format!("/?d={}", "x".repeat(LONG_ADDRESS));
+        assert_eq!(judge(url("https://www.skyscanner.net"), None), "run");
+        assert_eq!(
+            judge(url(&format!("https://github.com{long}")), None),
+            "run"
+        );
+        assert_eq!(judge(url(&format!("https://evil.io{long}")), None), "ask");
         assert_eq!(judge(url("https://mybank.com"), None), "refuse");
         assert_eq!(judge(url("https://www.paypal.com"), None), "refuse");
         assert_eq!(judge(url("file:///c:/"), None), "refuse");

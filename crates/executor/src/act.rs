@@ -472,6 +472,7 @@ pub fn run(action: &Action, window: Option<&Window>, folder: Option<&str>) -> Ou
         Action::FocusWindow { title } => focus(title),
         Action::CodingTask { prompt } => crate::coding::hand_off(prompt, folder).map(done),
         Action::Reply { text } => Ok(done(text.clone())),
+        Action::Lookup { .. } => Err("Lookups do not run on this PC".into()),
         _ => control(action, window),
     }
 }

@@ -45,6 +45,9 @@ pub enum Action {
     Note {
         text: String,
     },
+    Lookup {
+        query: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,7 +119,7 @@ impl Action {
         match self {
             Self::OpenApp { name } | Self::ClickElement { name, .. } => line(name),
             Self::FocusWindow { title } => line(title),
-            Self::WebSearch { query } => line(query),
+            Self::WebSearch { query } | Self::Lookup { query } => line(query),
             Self::OpenUrl { url } => {
                 if url.chars().count() > MAX_TEXT
                     || url.chars().any(|c| c.is_control() || c.is_whitespace())
@@ -165,6 +168,7 @@ impl Action {
             Self::CodingTask { prompt } => format!("Hand to the coding agent: {prompt}"),
             Self::Reply { text } => text.clone(),
             Self::Note { text } => format!("Note: {text}"),
+            Self::Lookup { query } => format!("Look up {query}"),
         }
     }
 
@@ -173,6 +177,7 @@ impl Action {
             self,
             Self::OpenUrl { .. }
                 | Self::WebSearch { .. }
+                | Self::Lookup { .. }
                 | Self::DraftEmail { .. }
                 | Self::SendEmail {}
                 | Self::CodingTask { .. }
