@@ -92,6 +92,10 @@ pub fn loudness(samples: &[f32]) -> f32 {
     ((10.0 * power.max(1e-10).log10() + 55.0) / 35.0).clamp(0.0, 1.0)
 }
 
+fn device_name(device: &cpal::Device) -> Option<String> {
+    device.description().ok().map(|d| d.name().to_owned())
+}
+
 pub struct Recorder {
     _stream: cpal::Stream,
     samples: Arc<Mutex<Vec<f32>>>,
@@ -136,10 +140,22 @@ impl Recorder {
         cpal::default_host().default_input_device().is_some()
     }
 
-    pub fn start(level: impl Fn(f32) + Send + 'static) -> Result<Self, String> {
+    pub fn microphones() -> Vec<String> {
+        cpal::default_host()
+            .input_devices()
+            .map(|devices| devices.filter_map(|d| device_name(&d)).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn start(microphone: &str, level: impl Fn(f32) + Send + 'static) -> Result<Self, String> {
         let failed = |e: cpal::Error| format!("I cannot use the microphone: {e}");
-        let device = cpal::default_host()
-            .default_input_device()
+        let host = cpal::default_host();
+        let chosen = host
+            .input_devices()
+            .map_err(failed)?
+            .find(|d| device_name(d).as_deref() == Some(microphone));
+        let device = chosen
+            .or_else(|| host.default_input_device())
             .ok_or("I cannot find a microphone")?;
         let supported = device.default_input_config().map_err(failed)?;
         let format = supported.sample_format();

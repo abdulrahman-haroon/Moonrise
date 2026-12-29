@@ -83,6 +83,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         models.clone(),
         config.speech_model.clone(),
     );
+    voice.use_microphone(config.microphone.clone());
     voice.wake_for(commands::wake_name(&config));
     app.manage(App {
         engine,
@@ -127,6 +128,8 @@ fn main() -> Result<(), tauri::Error> {
             commands::fit,
             commands::save,
             commands::choose_folder,
+            commands::microphones,
+            commands::use_microphone,
             commands::activity,
             commands::models,
             commands::clipboard_model,

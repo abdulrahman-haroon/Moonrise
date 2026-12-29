@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use ishara_adapters::ollama::{Ollama, Progress};
+use ishara_adapters::speech::Recorder;
 use ishara_adapters::store::{Config, Logged, Store};
 use ishara_core::View;
 use ishara_domain::router::Memory;
@@ -43,6 +44,7 @@ impl App {
     fn apply(&self, app: &AppHandle, config: Config) -> Result<(), String> {
         self.store()?.save(&config).map_err(|e| e.to_string())?;
         self.voice.use_model(config.speech_model.clone());
+        self.voice.use_microphone(config.microphone.clone());
         self.voice.wake_for(wake_name(&config));
         autostart(app, config.autostart)?;
         app.emit("config", &config).map_err(|e| e.to_string())?;
@@ -191,6 +193,18 @@ pub fn save(app: AppHandle, state: State<'_, App>, change: Change) -> Result<(),
     config.nickname = change.nickname;
     config.wake = change.wake;
     config.preferences = change.preferences;
+    state.apply(&app, config)
+}
+
+#[tauri::command]
+pub fn microphones() -> Vec<String> {
+    Recorder::microphones()
+}
+
+#[tauri::command]
+pub fn use_microphone(app: AppHandle, state: State<'_, App>, name: String) -> Result<(), String> {
+    let mut config = state.config()?;
+    config.microphone = name;
     state.apply(&app, config)
 }
 
@@ -381,7 +395,7 @@ pub async fn health(app: AppHandle, state: State<'_, App>) -> Result<Health, Str
     let config = state.config()?;
     let installed = ollama()?.models().await;
     Ok(Health {
-        microphone: ishara_adapters::speech::Recorder::available(),
+        microphone: Recorder::available(),
         ollama: installed.is_ok(),
         planner: installed.is_ok_and(|m| m.iter().any(|m| m.name == config.planner_model)),
         speech: state.models.join(&config.speech_model).is_file(),

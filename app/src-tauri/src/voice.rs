@@ -19,6 +19,7 @@ enum Message {
     Release,
     Discard,
     Model(String),
+    Microphone(String),
     Wake(Option<String>),
     Mute(bool),
     Speaking(bool),
@@ -56,6 +57,10 @@ impl Voice {
         self.send(Message::Model(model));
     }
 
+    pub fn use_microphone(&self, microphone: String) {
+        self.send(Message::Microphone(microphone));
+    }
+
     pub fn wake_for(&self, name: Option<String>) {
         self.send(Message::Wake(name));
     }
@@ -78,6 +83,7 @@ struct Listener {
     engine: Handle,
     folder: PathBuf,
     model: String,
+    microphone: String,
     transcriber: Option<Transcriber>,
     recording: Option<(Recorder, Option<u64>)>,
     name: Option<String>,
@@ -120,13 +126,19 @@ impl Listener {
                     self.transcriber = None;
                 }
             }
+            Message::Microphone(next) => {
+                if next != self.microphone {
+                    self.microphone = next;
+                    self.ears = None;
+                }
+            }
             Message::Wake(name) => self.name = name,
             Message::Mute(muted) => self.muted = muted,
             Message::Speaking(on) => self.speaking = on,
             Message::Press if self.recording.is_none() => {
                 let seen = self.engine.view().question;
                 let window = self.app.clone();
-                match Recorder::start(move |level| mic(&window, true, level)) {
+                match Recorder::start(&self.microphone, move |level| mic(&window, true, level)) {
                     Ok(recorder) => {
                         self.attend(false);
                         self.recording = Some((recorder, seen));
@@ -197,7 +209,7 @@ impl Listener {
             self.ears = None;
             self.attend(false);
         } else if self.ears.is_none() {
-            match Recorder::start(|_| {}) {
+            match Recorder::start(&self.microphone, |_| {}) {
                 Ok(recorder) => self.ears = Some((recorder, Segmenter::default())),
                 Err(reason) => {
                     self.name = None;
@@ -242,6 +254,7 @@ pub fn start(app: AppHandle, engine: Handle, folder: PathBuf, model: String) -> 
             engine,
             folder,
             model,
+            microphone: String::new(),
             transcriber: None,
             recording: None,
             name: None,
