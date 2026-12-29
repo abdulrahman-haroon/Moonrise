@@ -49,7 +49,7 @@ impl App {
     pub fn toggle_mute(&self, app: &AppHandle) {
         let muted = !self.muted.fetch_xor(true, Ordering::SeqCst);
         if muted {
-            self.voice.release();
+            self.voice.discard();
             self.engine.stop();
         }
         let _ = app.emit("muted", muted);
@@ -102,8 +102,11 @@ pub fn debug_heard(state: State<'_, App>, text: String) {
 }
 
 #[tauri::command]
-pub fn fit(window: Window, height: f64) -> Result<(), String> {
+pub fn fit(window: Window, height: f64, visible: bool) -> Result<(), String> {
     let failed = |e: tauri::Error| e.to_string();
+    if !visible {
+        return window.hide().map_err(failed);
+    }
     let monitor = window.primary_monitor().map_err(failed)?;
     let monitor = monitor.ok_or("No monitor")?;
     let scale = monitor.scale_factor();
@@ -119,9 +122,7 @@ pub fn fit(window: Window, height: f64) -> Result<(), String> {
             origin.y,
         ))
         .map_err(failed)?;
-    window
-        .set_ignore_cursor_events(height <= IDLE_HEIGHT)
-        .map_err(failed)
+    window.show().map_err(failed)
 }
 
 #[derive(Deserialize)]
@@ -336,7 +337,7 @@ pub async fn health(app: AppHandle, state: State<'_, App>) -> Result<Health, Str
     let config = state.config()?;
     let installed = ollama()?.models().await;
     Ok(Health {
-        microphone: ishara_adapters::speech::Recorder::start(|_| {}).is_ok(),
+        microphone: ishara_adapters::speech::Recorder::available(),
         ollama: installed.is_ok(),
         planner: installed.is_ok_and(|m| m.iter().any(|m| m.name == config.planner_model)),
         speech: state.models.join(&config.speech_model).is_file(),

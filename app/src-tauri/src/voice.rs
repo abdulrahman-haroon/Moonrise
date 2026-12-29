@@ -11,6 +11,7 @@ use crate::engine::{Command, Handle};
 enum Message {
     Press,
     Release,
+    Discard,
     Model(String),
 }
 
@@ -36,6 +37,10 @@ impl Voice {
 
     pub fn release(&self) {
         self.send(Message::Release);
+    }
+
+    pub fn discard(&self) {
+        self.send(Message::Discard);
     }
 
     pub fn use_model(&self, model: String) {
@@ -73,6 +78,10 @@ pub fn start(app: AppHandle, engine: Handle, folder: PathBuf, mut model: String)
                     }
                 }
                 Message::Press => {}
+                Message::Discard => {
+                    recording = None;
+                    mic(&app, false, 0.0);
+                }
                 Message::Release => {
                     let Some((recorder, seen)) = recording.take() else {
                         continue;

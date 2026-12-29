@@ -139,11 +139,12 @@ export class Orb {
 
   private fit(): void {
     clearTimeout(this.shrink);
-    const apply = (height: number) => void this.bridge.call('fit', { height });
+    const apply = (height: number, visible: boolean) =>
+      void this.bridge.call('fit', { height, visible });
     if (this.open()) {
-      apply(OVERLAY_TOP + this.say().nativeElement.offsetHeight + MARGIN);
+      apply(OVERLAY_TOP + this.say().nativeElement.offsetHeight + MARGIN, true);
     } else {
-      this.shrink = setTimeout(() => apply(IDLE_HEIGHT), COLLAPSE_MS);
+      this.shrink = setTimeout(() => apply(IDLE_HEIGHT, false), COLLAPSE_MS);
     }
   }
 }

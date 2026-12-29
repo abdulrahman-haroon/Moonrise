@@ -69,6 +69,10 @@ where
 }
 
 impl Recorder {
+    pub fn available() -> bool {
+        cpal::default_host().default_input_device().is_some()
+    }
+
     pub fn start(level: impl Fn(f32) + Send + 'static) -> Result<Self, String> {
         let failed = |e: cpal::Error| format!("I cannot use the microphone: {e}");
         let device = cpal::default_host()
