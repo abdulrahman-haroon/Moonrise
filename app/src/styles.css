@@ -256,14 +256,6 @@ h2 {
   padding: 20px 12px;
   background: var(--panel);
 }
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 22px 8px;
-  font-size: 18px;
-  font-weight: 700;
-}
 .shell > nav button {
   display: flex;
   align-items: center;
