@@ -2,3 +2,4 @@ pub mod action;
 pub mod policy;
 pub mod redact;
 pub mod router;
+pub mod session;
