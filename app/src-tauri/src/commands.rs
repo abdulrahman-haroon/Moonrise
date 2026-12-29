@@ -131,6 +131,7 @@ pub struct Change {
     planner_model: String,
     speech_model: String,
     read_aloud: bool,
+    reduce_motion: bool,
 }
 
 #[tauri::command]
@@ -144,6 +145,7 @@ pub fn save(app: AppHandle, state: State<'_, App>, change: Change) -> Result<(),
     config.planner_model = change.planner_model;
     config.speech_model = change.speech_model;
     config.read_aloud = change.read_aloud;
+    config.reduce_motion = change.reduce_motion;
     state.apply(&app, config)
 }
 

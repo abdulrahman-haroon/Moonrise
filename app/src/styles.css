@@ -382,14 +382,12 @@ td {
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
-  }
-  .orb[data-state='confirm']::before {
-    opacity: 0.9;
-  }
+.calm *,
+.calm *::before,
+.calm *::after {
+  animation: none !important;
+  transition: none !important;
+}
+.calm .orb[data-state='confirm']::before {
+  opacity: 0.9;
 }

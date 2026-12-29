@@ -40,6 +40,7 @@ export class Orb {
   protected readonly muted = signal(false);
   protected readonly listening = signal(false);
   private readonly readAloud = signal(false);
+  private readonly reduceMotion = signal(false);
   private readonly renderer = signal<OrbRenderer | null>(null);
 
   protected readonly state = computed<OrbState>(() => {
@@ -57,6 +58,8 @@ export class Orb {
   constructor() {
     const destroy = inject(DestroyRef);
     effect(() => this.renderer()?.show(this.state()));
+    effect(() => this.renderer()?.calm(this.reduceMotion()));
+    effect(() => document.documentElement.classList.toggle('calm', this.reduceMotion()));
     void this.connect(destroy);
     afterNextRender(() => {
       this.renderer.set(new OrbRenderer(this.canvas().nativeElement));
@@ -98,14 +101,14 @@ export class Orb {
         this.renderer()?.hear(level);
       }),
       this.bridge.on('muted', (muted) => this.muted.set(muted)),
-      this.bridge.on('config', (config) => this.readAloud.set(config.read_aloud)),
+      this.bridge.on('config', (config) => this.apply(config)),
     ]);
     destroy.onDestroy(() => listeners.forEach((stop) => stop()));
     const initial = await this.bridge.call<{ view: View; config: Config; muted: boolean }>(
       'initial',
     );
     this.muted.set(initial.muted);
-    this.readAloud.set(initial.config.read_aloud);
+    this.apply(initial.config);
     this.receive(initial.view);
   }
 
@@ -115,6 +118,11 @@ export class Orb {
     const linger = view.question === null ? LINGER[view.state] : undefined;
     if (linger) this.linger = setTimeout(() => this.view.set(IDLE), linger);
     this.speak(view);
+  }
+
+  private apply(config: Config): void {
+    this.readAloud.set(config.read_aloud);
+    this.reduceMotion.set(config.reduce_motion);
   }
 
   private speak(view: View): void {

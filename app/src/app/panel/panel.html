@@ -234,6 +234,20 @@
               />
             </label>
           </li>
+          <li>
+            <label class="between">
+              <span
+                ><b>Reduce motion</b><br /><span class="muted"
+                  >Stills the orb and its text. This ignores the Windows animation setting.</span
+                ></span
+              >
+              <input
+                type="checkbox"
+                [checked]="config()?.reduce_motion"
+                (change)="update({ reduce_motion: $any($event.target).checked })"
+              />
+            </label>
+          </li>
           <li class="between">
             <span
               ><b>Coding folder</b><br /><span class="muted"

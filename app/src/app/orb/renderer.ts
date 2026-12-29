@@ -60,7 +60,7 @@ const SETTLE_SECONDS = 1.5;
 export class OrbRenderer {
   private readonly draw: (time: number, phase: number, level: number) => void;
   private readonly now: Look = structuredClone(LOOKS.idle);
-  private readonly still = matchMedia('(prefers-reduced-motion: reduce)');
+  private still = false;
   private state: OrbState = 'idle';
   private heard = 0;
   private level = 0;
@@ -82,6 +82,11 @@ export class OrbRenderer {
     this.wake();
   }
 
+  calm(still: boolean): void {
+    this.still = still;
+    this.wake();
+  }
+
   hear(level: number): void {
     this.heard = level;
   }
@@ -99,7 +104,7 @@ export class OrbRenderer {
   private step(t: number): void {
     const dt = Math.min(Math.max(t - this.last, 0) / 1000, 0.05);
     this.last = t;
-    const still = this.still.matches;
+    const still = this.still;
     const target = LOOKS[this.state];
     const blend = still ? 1 : 1 - Math.exp(-dt * 6);
     for (const key of ['a', 'b', 'p'] as const) {

@@ -15,6 +15,7 @@ pub struct Config {
     pub planner_model: String,
     pub speech_model: String,
     pub read_aloud: bool,
+    pub reduce_motion: bool,
 }
 
 impl Default for Config {
@@ -25,6 +26,7 @@ impl Default for Config {
             planner_model: "qwen3.5:9b".to_owned(),
             speech_model: "ggml-base.en.bin".to_owned(),
             read_aloud: false,
+            reduce_motion: false,
         }
     }
 }
@@ -130,6 +132,7 @@ mod tests {
         let store = Store::prepare(Connection::open_in_memory().unwrap()).unwrap();
         let mut config = store.config().unwrap();
         assert!(!config.read_aloud);
+        assert!(!config.reduce_motion);
         config.folder = Some("C:/work".to_owned());
         store.save(&config).unwrap();
         store.save(&config).unwrap();

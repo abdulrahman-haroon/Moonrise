@@ -32,6 +32,7 @@ export interface Config {
   planner_model: string;
   speech_model: string;
   read_aloud: boolean;
+  reduce_motion: boolean;
 }
 
 export interface Model {
