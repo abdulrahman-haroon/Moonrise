@@ -21,22 +21,18 @@ use windows::core::w;
 use crate::input::Watch;
 use crate::win::Outcome;
 
-const WIDTH: i32 = 34;
-const HEIGHT: i32 = 52;
-const SCALE: f32 = 1.6;
-const OUTLINE: f32 = 2.0;
+const SIZE_PX: i32 = 34;
+const ROUND: f32 = 3.0;
+const RIM: f32 = 1.8;
+const SHADOW: f32 = 5.0;
+const PAD: f32 = 8.0;
+const TIP: i32 = 6;
 const TRAVEL: Duration = Duration::from_millis(550);
 const FRAME: Duration = Duration::from_millis(10);
 const LINGER_MS: u64 = 4000;
-const ARROW: [(f32, f32); 7] = [
-    (0.0, 0.0),
-    (0.0, 26.0),
-    (6.0, 20.5),
-    (10.0, 30.0),
-    (15.0, 28.0),
-    (11.0, 19.0),
-    (19.0, 19.0),
-];
+const SHAPE: [(f32, f32); 4] = [(0.0, 0.0), (17.0, 6.5), (9.5, 9.5), (6.5, 17.0)];
+const TOP: [f32; 3] = [92.0, 170.0, 255.0];
+const BOTTOM: [f32; 3] = [42.0, 98.0, 232.0];
 
 static WINDOW: OnceLock<Option<isize>> = OnceLock::new();
 static MOVED: AtomicU64 = AtomicU64::new(0);
@@ -46,46 +42,50 @@ fn now() -> u64 {
     BORN.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
-fn inside(x: f32, y: f32) -> bool {
-    let mut hit = false;
-    let mut last = ARROW[ARROW.len() - 1];
-    for point in ARROW {
-        let (ax, ay, bx, by) = (
-            point.0 * SCALE,
-            point.1 * SCALE,
-            last.0 * SCALE,
-            last.1 * SCALE,
-        );
-        if (ay > y) != (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax {
-            hit = !hit;
+fn distance(x: f32, y: f32) -> f32 {
+    let mut nearest = f32::MAX;
+    let mut inside = false;
+    let mut last = SHAPE[SHAPE.len() - 1];
+    for point in SHAPE {
+        let (ex, ey) = (last.0 - point.0, last.1 - point.1);
+        let (px, py) = (x - point.0, y - point.1);
+        let along = ((px * ex + py * ey) / (ex * ex + ey * ey)).clamp(0.0, 1.0);
+        nearest = nearest.min((px - ex * along).hypot(py - ey * along));
+        if (point.1 > y) != (last.1 > y) && x < ex * (y - point.1) / ey + point.0 {
+            inside = !inside;
         }
         last = point;
     }
-    hit
+    if inside {
+        -nearest - ROUND
+    } else {
+        nearest - ROUND
+    }
 }
 
-fn pixel(x: i32, y: i32) -> u32 {
-    let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
-    if !inside(x, y) {
-        return 0;
-    }
-    let edge = [
-        (OUTLINE, 0.0),
-        (-OUTLINE, 0.0),
-        (0.0, OUTLINE),
-        (0.0, -OUTLINE),
-    ]
-    .iter()
-    .any(|(dx, dy)| !inside(x + dx, y + dy));
-    if edge { 0xFFFF_FFFF } else { 0xFF1A_5CE6 }
+fn pixel(column: i32, row: i32) -> u32 {
+    let (x, y) = (column as f32 + 0.5 - PAD, row as f32 + 0.5 - PAD);
+    let edge = distance(x, y);
+    let body = (0.5 - edge).clamp(0.0, 1.0);
+    let fill = (0.5 - edge - RIM).clamp(0.0, 1.0);
+    let fade = (1.0 - (distance(x - 0.5, y - 2.0).max(0.0) / SHADOW)).max(0.0);
+    let shadow = 0.28 * fade * fade * (1.0 - body);
+    let down = (y / 17.0).clamp(0.0, 1.0);
+    let alpha = body + shadow;
+    let channel = |i: usize| {
+        let blue = TOP[i] + (BOTTOM[i] - TOP[i]) * down;
+        let ink = [8.0, 30.0, 80.0][i];
+        ((255.0 + (blue - 255.0) * fill) * body + ink * shadow).round() as u32
+    };
+    ((alpha * 255.0).round() as u32) << 24 | channel(0) << 16 | channel(1) << 8 | channel(2)
 }
 
 fn paint(window: HWND) -> bool {
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: WIDTH,
-            biHeight: -HEIGHT,
+            biWidth: SIZE_PX,
+            biHeight: -SIZE_PX,
             biPlanes: 1,
             biBitCount: 32,
             biCompression: BI_RGB.0,
@@ -93,7 +93,7 @@ fn paint(window: HWND) -> bool {
         },
         ..Default::default()
     };
-    // SAFETY: the DIB holds WIDTH * HEIGHT pixels, and every GDI object is released here.
+    // SAFETY: the DIB holds SIZE_PX * SIZE_PX pixels, and every GDI object is released here.
     unsafe {
         let screen = GetDC(None);
         let memory = CreateCompatibleDC(Some(screen));
@@ -104,9 +104,10 @@ fn paint(window: HWND) -> bool {
             ReleaseDC(None, screen);
             return false;
         };
-        let canvas = std::slice::from_raw_parts_mut(bits.cast::<u32>(), (WIDTH * HEIGHT) as usize);
+        let canvas =
+            std::slice::from_raw_parts_mut(bits.cast::<u32>(), (SIZE_PX * SIZE_PX) as usize);
         for (at, target) in canvas.iter_mut().enumerate() {
-            *target = pixel(at as i32 % WIDTH, at as i32 / WIDTH);
+            *target = pixel(at as i32 % SIZE_PX, at as i32 / SIZE_PX);
         }
         let previous = SelectObject(memory, bitmap.into());
         let blend = BLENDFUNCTION {
@@ -120,8 +121,8 @@ fn paint(window: HWND) -> bool {
             Some(screen),
             None,
             Some(&SIZE {
-                cx: WIDTH,
-                cy: HEIGHT,
+                cx: SIZE_PX,
+                cy: SIZE_PX,
             }),
             Some(memory),
             Some(&POINT::default()),
@@ -153,8 +154,8 @@ fn create() -> Option<isize> {
                 WS_POPUP,
                 0,
                 0,
-                WIDTH,
-                HEIGHT,
+                SIZE_PX,
+                SIZE_PX,
                 None,
                 None,
                 None,
@@ -207,8 +208,8 @@ pub fn glide(x: i32, y: i32, watch: &Watch) -> Outcome<()> {
             SetWindowPos(
                 window,
                 Some(HWND_TOPMOST),
-                at(from_x, x),
-                at(from_y, y),
+                at(from_x, x) - TIP,
+                at(from_y, y) - TIP,
                 0,
                 0,
                 SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW,
@@ -229,9 +230,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_arrow_is_outlined_and_transparent_outside() {
-        assert_eq!(pixel(WIDTH - 1, 0), 0);
-        assert_eq!(pixel(0, 4), 0xFFFF_FFFF);
-        assert_eq!(pixel(8, 20), 0xFF1A_5CE6);
+    fn the_pointer_is_soft_and_its_tip_is_the_hotspot() {
+        assert_eq!(pixel(SIZE_PX - 1, 0), 0);
+        assert!(pixel(TIP, TIP) >> 24 > 100);
+        assert_eq!(pixel(14, 14) >> 24, 255);
+        let partial = (0..SIZE_PX * SIZE_PX)
+            .map(|at| pixel(at % SIZE_PX, at / SIZE_PX) >> 24)
+            .filter(|alpha| (1..255).contains(alpha))
+            .count();
+        assert!(partial > 60);
     }
 }
