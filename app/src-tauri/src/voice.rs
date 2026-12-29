@@ -240,7 +240,8 @@ impl Listener {
             }
             self.shown = view;
         }
-        if self.attending.is_some_and(|until| Instant::now() > until) {
+        let talking = self.ears.as_ref().is_some_and(|(_, s)| s.talking());
+        if !talking && self.attending.is_some_and(|until| Instant::now() > until) {
             self.attend(false);
         }
     }

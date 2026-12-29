@@ -65,6 +65,10 @@ impl Segmenter {
         finished
     }
 
+    pub fn talking(&self) -> bool {
+        self.voiced > 0
+    }
+
     pub fn clear(&mut self) {
         *self = Self {
             floor: self.floor,
@@ -295,7 +299,9 @@ mod tests {
         let mut segmenter = Segmenter::default();
         assert!(segmenter.push(&tone(3.0, 0.001)).is_empty());
         assert!(segmenter.push(&tone(1.0, 0.2)).is_empty());
+        assert!(segmenter.talking());
         let finished = segmenter.push(&tone(1.0, 0.001));
+        assert!(!segmenter.talking());
         assert_eq!(finished.len(), 1);
         assert!(finished[0].len() <= RATE as usize * 21 / 10);
         assert!(segmenter.push(&tone(0.1, 0.2)).is_empty());
