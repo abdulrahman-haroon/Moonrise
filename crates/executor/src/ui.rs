@@ -1,17 +1,55 @@
 use ishara_domain::router::rank;
 use uiautomation::controls::ControlType;
 use uiautomation::patterns::UIInvokePattern;
-use uiautomation::types::Handle;
+use uiautomation::types::{Handle, TreeScope, UIProperty};
+use uiautomation::variants::Variant;
 use uiautomation::{UIAutomation, UIElement};
 use windows::Win32::Foundation::HWND;
 
-use crate::win::{Outcome, fail};
+use crate::win::{self, Outcome, fail};
 
 const MAX_READ: usize = 6000;
+const MAX_ELEMENTS: usize = 60;
+const BROWSERS: [&str; 4] = ["firefox.exe", "chrome.exe", "msedge.exe", "brave.exe"];
 
 fn root(automation: &UIAutomation, window: HWND) -> Outcome<UIElement> {
     automation
         .element_from_handle(Handle::from(window.0 as isize))
+        .map_err(fail)
+}
+
+fn content(automation: &UIAutomation, window: HWND) -> Outcome<UIElement> {
+    let start = root(automation, window)?;
+    let process = win::describe(window).process;
+    if !BROWSERS.iter().any(|b| process.eq_ignore_ascii_case(b)) {
+        return Ok(start);
+    }
+    let documents = automation
+        .create_property_condition(
+            UIProperty::ControlType,
+            Variant::from(ControlType::Document as i32),
+            None,
+        )
+        .and_then(|condition| start.find_all(TreeScope::Descendants, &condition))
+        .unwrap_or_default();
+    Ok(documents.into_iter().find(visible).unwrap_or(start))
+}
+
+fn snapshot(window: HWND) -> Outcome<Vec<UIElement>> {
+    let automation = UIAutomation::new().map_err(fail)?;
+    let cache = automation.create_cache_request().map_err(fail)?;
+    for property in [
+        UIProperty::Name,
+        UIProperty::ControlType,
+        UIProperty::IsOffscreen,
+        UIProperty::IsEnabled,
+        UIProperty::IsPassword,
+    ] {
+        cache.add_property(property).map_err(fail)?;
+    }
+    let everything = automation.create_true_condition().map_err(fail)?;
+    content(&automation, window)?
+        .find_all_build_cache(TreeScope::Descendants, &everything, &cache)
         .map_err(fail)
 }
 
@@ -82,29 +120,50 @@ pub fn find(window: HWND, name: &str) -> Outcome<Found> {
     Ok(Found::One(element))
 }
 
-pub fn activate(element: &UIElement) -> Outcome<()> {
-    match element.get_pattern::<UIInvokePattern>() {
-        Ok(invoke) => invoke.invoke().map_err(fail),
-        Err(_) => element.click().map_err(fail),
-    }
+pub type Listed = (String, String, UIElement);
+
+pub fn observe(window: HWND) -> Outcome<(Vec<Listed>, String)> {
+    let all = snapshot(window)?;
+    let text = text(&all);
+    let elements = all
+        .into_iter()
+        .filter_map(|element| {
+            let control = element.get_cached_control_type().ok()?;
+            let usable = matches!(
+                control,
+                ControlType::Button
+                    | ControlType::Hyperlink
+                    | ControlType::Edit
+                    | ControlType::ComboBox
+                    | ControlType::MenuItem
+                    | ControlType::TabItem
+                    | ControlType::ListItem
+                    | ControlType::CheckBox
+                    | ControlType::RadioButton
+                    | ControlType::TreeItem
+            ) && !element.is_cached_offscreen().ok()?
+                && element.is_cached_enabled().ok()?
+                && !element.is_cached_password().ok()?;
+            let name = element.get_cached_name().ok()?;
+            let name: String = name.trim().chars().take(80).collect();
+            (usable && !name.is_empty()).then(|| (format!("{control:?}"), name, element))
+        })
+        .take(MAX_ELEMENTS)
+        .collect();
+    Ok((elements, text))
 }
 
-pub fn read(window: HWND) -> Outcome<String> {
-    let automation = UIAutomation::new().map_err(fail)?;
-    let elements = automation
-        .create_matcher()
-        .from(root(&automation, window)?)
-        .depth(30)
-        .timeout(3000)
-        .filter_fn(Box::new(|e: &UIElement| {
-            Ok(!e.is_password()? && !e.get_name()?.trim().is_empty())
-        }))
-        .find_all()
-        .map_err(fail)?;
+fn text(elements: &[UIElement]) -> String {
     let mut text = String::new();
     let mut last = String::new();
-    for name in elements.iter().filter_map(|e| e.get_name().ok()) {
-        if name != last {
+    for element in elements {
+        if element.is_cached_password().unwrap_or(true) {
+            continue;
+        }
+        let Ok(name) = element.get_cached_name() else {
+            continue;
+        };
+        if !name.trim().is_empty() && name != last {
             text.push_str(name.trim());
             text.push('\n');
             last = name;
@@ -113,5 +172,26 @@ pub fn read(window: HWND) -> Outcome<String> {
             break;
         }
     }
-    Ok(text)
+    text
+}
+
+pub fn is_field(element: &UIElement) -> bool {
+    matches!(
+        element.get_control_type(),
+        Ok(ControlType::Edit | ControlType::ComboBox)
+    )
+}
+
+pub fn activate(element: &UIElement) -> Outcome<()> {
+    if is_field(element) {
+        return element.set_focus().map_err(fail);
+    }
+    match element.get_pattern::<UIInvokePattern>() {
+        Ok(invoke) => invoke.invoke().map_err(fail),
+        Err(_) => element.click().map_err(fail),
+    }
+}
+
+pub fn read(window: HWND) -> Outcome<String> {
+    Ok(text(&snapshot(window)?))
 }

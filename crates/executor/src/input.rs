@@ -9,7 +9,7 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
     KEYEVENTF_UNICODE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE,
-    VK_LEFT, VK_MENU, VK_RETURN, VK_TAB,
+    VK_LEFT, VK_MENU, VK_NEXT, VK_RETURN, VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLMHF_INJECTED, MSG,
@@ -158,6 +158,7 @@ pub fn press(key: Key) -> Outcome<()> {
         Key::Tab => &[VK_TAB],
         Key::Escape => &[VK_ESCAPE],
         Key::Back => &[VK_MENU, VK_LEFT],
+        Key::PageDown => &[VK_NEXT],
         Key::Undo => &[VK_CONTROL, letter(b'Z')],
         Key::SelectAll => &[VK_CONTROL, letter(b'A')],
         Key::Copy => &[VK_CONTROL, letter(b'C')],

@@ -21,6 +21,8 @@ pub enum Action {
     ReadWindow {},
     ClickElement {
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<usize>,
     },
     TypeText {
         text: String,
@@ -40,6 +42,9 @@ pub enum Action {
     Reply {
         text: String,
     },
+    Note {
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +58,7 @@ pub enum Key {
     SelectAll,
     Copy,
     Paste,
+    PageDown,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -108,7 +114,7 @@ pub fn host(url: &str) -> Option<String> {
 impl Action {
     pub fn validate(&self) -> Result<(), InvalidAction> {
         match self {
-            Self::OpenApp { name } | Self::ClickElement { name } => line(name),
+            Self::OpenApp { name } | Self::ClickElement { name, .. } => line(name),
             Self::FocusWindow { title } => line(title),
             Self::WebSearch { query } => line(query),
             Self::OpenUrl { url } => {
@@ -120,7 +126,7 @@ impl Action {
                     host(url).map(drop).ok_or(InvalidAction::Scheme)
                 }
             }
-            Self::TypeText { text } | Self::Reply { text } => {
+            Self::TypeText { text } | Self::Reply { text } | Self::Note { text } => {
                 if text.is_empty() {
                     Err(InvalidAction::Empty)
                 } else {
@@ -151,13 +157,14 @@ impl Action {
             Self::WebSearch { query } => format!("Search the web for {query}"),
             Self::FocusWindow { title } => format!("Switch to {title}"),
             Self::ReadWindow {} => "Read the current window".to_owned(),
-            Self::ClickElement { name } => format!("Click {name}"),
+            Self::ClickElement { name, .. } => format!("Click {name}"),
             Self::TypeText { text } => format!("Type “{text}”"),
             Self::PressKey { key } => format!("Press {key:?}"),
             Self::DraftEmail { to, subject, .. } => format!("Draft “{subject}” to {to}"),
             Self::SendEmail {} => "Send the open email".to_owned(),
             Self::CodingTask { prompt } => format!("Hand to the coding agent: {prompt}"),
             Self::Reply { text } => text.clone(),
+            Self::Note { text } => format!("Note: {text}"),
         }
     }
 

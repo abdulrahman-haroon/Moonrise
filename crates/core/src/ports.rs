@@ -5,10 +5,17 @@ use ishara_domain::wire::{Request, Response};
 use serde::Serialize;
 
 pub trait Planner: Send {
-    fn plan(
+    fn next(
         &mut self,
         goal: &str,
-        content: Option<&str>,
+        history: &[String],
+        screen: &str,
+    ) -> impl Future<Output = Result<Vec<Action>, String>> + Send;
+
+    fn read(
+        &mut self,
+        goal: &str,
+        content: &str,
     ) -> impl Future<Output = Result<Vec<Action>, String>> + Send;
 
     fn check(

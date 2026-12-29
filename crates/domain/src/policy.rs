@@ -216,7 +216,7 @@ fn control_tier(action: &Action, context: &Context) -> Result<Tier, String> {
     }
     let terminal = TERMINALS.contains(&process.as_str());
     let risky = match action {
-        Action::ClickElement { name } => {
+        Action::ClickElement { name, .. } => {
             let name = name.to_lowercase();
             RISKY_LABELS.iter().any(|l| has_word(&name, l))
         }
@@ -233,7 +233,7 @@ fn control_tier(action: &Action, context: &Context) -> Result<Tier, String> {
 
 fn tier(action: &Action, context: &Context) -> Result<Tier, String> {
     match action {
-        Action::Reply { .. } | Action::FocusWindow { .. } => Ok(Tier::Read),
+        Action::Reply { .. } | Action::Note { .. } | Action::FocusWindow { .. } => Ok(Tier::Read),
         Action::OpenApp { name } => {
             if is_blocked_program(name) {
                 refuse("That app holds passwords or protects this PC")
@@ -313,6 +313,7 @@ mod tests {
     fn click(name: &str) -> Action {
         Action::ClickElement {
             name: name.to_owned(),
+            target: None,
         }
     }
 

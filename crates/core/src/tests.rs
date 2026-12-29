@@ -13,6 +13,8 @@ struct World {
     log: Vec<Entry>,
     views: Vec<View>,
     planned: Vec<(String, Option<String>)>,
+    seen: Vec<(Vec<String>, String)>,
+    said: Vec<String>,
 }
 
 type Shared = Arc<Mutex<World>>;
@@ -32,12 +34,27 @@ fn stepped(more: bool) -> Response {
 }
 
 impl Planner for FakePlanner {
-    async fn plan(&mut self, goal: &str, content: Option<&str>) -> Result<Vec<Action>, String> {
-        self.0
-            .lock()
-            .unwrap()
+    async fn next(
+        &mut self,
+        goal: &str,
+        history: &[String],
+        screen: &str,
+    ) -> Result<Vec<Action>, String> {
+        let mut world = self.0.lock().unwrap();
+        world.planned.push((goal.to_owned(), None));
+        world.seen.push((history.to_vec(), screen.to_owned()));
+        if self.1.is_empty() {
+            Ok(Vec::new())
+        } else {
+            self.1.remove(0)
+        }
+    }
+
+    async fn read(&mut self, goal: &str, content: &str) -> Result<Vec<Action>, String> {
+        let mut world = self.0.lock().unwrap();
+        world
             .planned
-            .push((goal.to_owned(), content.map(str::to_owned)));
+            .push((goal.to_owned(), Some(content.to_owned())));
         if self.1.is_empty() {
             Ok(Vec::new())
         } else {
@@ -61,11 +78,18 @@ impl Planner for FakePlanner {
 impl Executor for FakeExecutor {
     async fn send(&mut self, request: Request) -> Result<Response, String> {
         match request {
+            Request::Say { text } => {
+                self.0.lock().unwrap().said.push(text);
+                Ok(Response::Done {
+                    summary: String::new(),
+                })
+            }
+            Request::Observe { .. } => Ok(Response::Observation {
+                text: "[1] Button \"Send\"".to_owned(),
+                elements: vec!["Send".to_owned()],
+            }),
             Request::Look { .. } => Ok(Response::Shot {
                 image: "blank".to_owned(),
-            }),
-            Request::Say { .. } => Ok(Response::Done {
-                summary: String::new(),
             }),
             Request::Probe => Ok(Response::Window {
                 window: Window {
@@ -277,11 +301,8 @@ async fn a_search_checks_every_stage_and_reads_the_answer() {
     let search = Action::WebSearch {
         query: "brl to eur".to_owned(),
     };
-    let (mut engine, world) = engine(
-        vec![Ok(vec![search.clone()])],
-        vec![stepped(true), stepped(false)],
-    );
-    say(&mut engine, "what is one real in euros").await;
+    let (mut engine, world) = engine(vec![], vec![stepped(true), stepped(false)]);
+    say(&mut engine, "search for brl to eur").await;
     assert_eq!(world.lock().unwrap().ran, [search.clone(), search]);
     assert_eq!(last(&world).line, "read shot");
 }
@@ -295,9 +316,43 @@ async fn a_stage_that_cannot_be_confirmed_stops_the_job() {
         image: "blank".to_owned(),
         more: true,
     };
-    let (mut engine, world) = engine(vec![Ok(vec![open("A"), open("B")])], vec![failed]);
-    say(&mut engine, "open A and open B").await;
+    let (mut engine, world) = engine(vec![], vec![failed]);
+    say(&mut engine, "open A").await;
     assert_eq!(world.lock().unwrap().ran, [open("A")]);
     assert_eq!(last(&world).state, Orb::Error);
     assert!(last(&world).line.contains("an empty page"));
+}
+
+#[tokio::test]
+async fn the_agent_looks_again_after_each_step_and_answers_at_the_end() {
+    let (mut engine, world) = engine(
+        vec![
+            Ok(vec![open("A")]),
+            Ok(vec![Action::Note {
+                text: "A costs 5".to_owned(),
+            }]),
+            Ok(vec![Action::Reply {
+                text: "A is cheapest".to_owned(),
+            }]),
+        ],
+        vec![],
+    );
+    say(&mut engine, "compare the two and tell me").await;
+    let world = world.lock().unwrap();
+    assert_eq!(world.ran, [open("A")]);
+    assert_eq!(world.seen.len(), 3);
+    assert!(world.seen[2].0.contains(&"Noted: A costs 5".to_owned()));
+    assert_eq!(world.said.last().unwrap(), "A is cheapest");
+}
+
+#[tokio::test]
+async fn a_numbered_click_on_a_risky_button_still_asks() {
+    let click = Action::ClickElement {
+        name: String::new(),
+        target: Some(1),
+    };
+    let (mut engine, world) = engine(vec![Ok(vec![click])], vec![]);
+    say(&mut engine, "press it for me").await;
+    assert!(world.lock().unwrap().ran.is_empty());
+    assert_eq!(last(&world).state, Orb::Confirm);
 }

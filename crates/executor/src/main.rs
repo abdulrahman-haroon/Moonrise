@@ -55,6 +55,9 @@ fn handle(request: Request) -> Response {
             },
             Err(reason) => Response::Failed { reason },
         },
+        Request::Observe { window } => {
+            act::observe(&window).unwrap_or_else(|reason| Response::Failed { reason })
+        }
         Request::Look { window } => {
             act::look(&window).unwrap_or_else(|reason| Response::Failed { reason })
         }

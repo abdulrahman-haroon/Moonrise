@@ -13,6 +13,9 @@ pub enum Request {
     Look {
         window: Window,
     },
+    Observe {
+        window: Window,
+    },
     Run {
         action: Action,
         window: Option<Window>,
@@ -35,6 +38,10 @@ pub enum Response {
     },
     Content {
         text: String,
+    },
+    Observation {
+        text: String,
+        elements: Vec<String>,
     },
     Failed {
         reason: String,

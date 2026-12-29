@@ -20,6 +20,9 @@ pub use ports::{Audit, Entry, Executor, Planner};
 pub use view::{Orb, View};
 
 const MAX_STEPS: usize = 8;
+const MAX_TURNS: usize = 20;
+const MAX_FAILURES: usize = 3;
+const MAX_HISTORY: usize = 12;
 const MAX_ACTIONS_PER_MINUTE: usize = 30;
 const MAX_STAGES: usize = 6;
 const LOOKS: usize = 3;
@@ -30,6 +33,11 @@ struct Job {
     steps: Vec<String>,
     at: usize,
     last: String,
+    agent: bool,
+    history: Vec<String>,
+    elements: Vec<String>,
+    turns: usize,
+    failures: usize,
 }
 
 enum Waiting {
@@ -59,6 +67,8 @@ pub struct Engine<P, E, A> {
     waiting: Option<Waiting>,
     question: u64,
     recent: VecDeque<Instant>,
+    said: Option<String>,
+    earlier: Option<String>,
     show: Box<dyn Fn(View) + Send>,
 }
 
@@ -73,10 +83,26 @@ fn needs_window(action: &Action) -> bool {
     )
 }
 
+fn words(view: &View) -> Option<String> {
+    match view.state {
+        Orb::Listening | Orb::Idle | Orb::Muted => None,
+        Orb::Confirm => Some("Shall I go ahead?".to_owned()),
+        Orb::Executing => view
+            .steps
+            .get(view.at)
+            .cloned()
+            .or_else(|| view.note.clone()),
+        _ => Some(view.line.clone()),
+    }
+}
+
 fn choose(action: Action, chosen: String) -> Action {
     match action {
         Action::OpenApp { .. } => Action::OpenApp { name: chosen },
-        Action::ClickElement { .. } => Action::ClickElement { name: chosen },
+        Action::ClickElement { .. } => Action::ClickElement {
+            name: chosen,
+            target: None,
+        },
         other => other,
     }
 }
@@ -98,6 +124,8 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             waiting: None,
             question: 0,
             recent: VecDeque::new(),
+            said: None,
+            earlier: None,
             show: Box::new(show),
         }
     }
@@ -132,8 +160,15 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         }
     }
 
-    fn show(&self, view: View) {
+    fn show(&mut self, view: View) {
+        self.said = words(&view);
         (self.show)(view);
+    }
+
+    async fn speak(&mut self) {
+        if let Some(text) = self.said.take() {
+            let _ = self.executor.send(Request::Say { text }).await;
+        }
     }
 
     fn log(&mut self, heard: &str, action: Option<&Action>, tier: &str, result: &str) {
@@ -173,6 +208,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             Route::Action(action) => self.start(text, Some(action)).await,
             Route::Plan => self.start(text, None).await,
         }
+        self.speak().await;
     }
 
     async fn start(&mut self, goal: &str, direct: Option<Action>) {
@@ -185,66 +221,180 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             self.advance(Phase::Listening);
         }
         self.advance(Phase::Understanding);
-        let actions = match direct {
-            Some(action) => vec![action],
-            None => {
-                self.advance(Phase::Planning);
-                self.show(View::new(Orb::Thinking, "Thinking").note(goal).local());
-                match self.planner.plan(goal, None).await {
-                    Ok(actions) => actions,
-                    Err(reason) => return self.fail(goal, None, &reason),
-                }
-            }
-        };
-        if actions.is_empty() {
-            return self.fail(goal, None, "I do not know how to do that yet");
+        let agent = direct.is_none();
+        if agent {
+            self.advance(Phase::Planning);
         }
-        if actions.len() > MAX_STEPS {
-            return self.fail(goal, None, "That needs too many steps, so I did not start");
-        }
+        let queue: VecDeque<Action> = direct.into_iter().collect();
         let job = Job {
             goal: goal.to_owned(),
-            steps: actions.iter().map(Action::summary).collect(),
-            queue: actions.into(),
+            steps: queue.iter().map(Action::summary).collect(),
+            queue,
             at: 0,
             last: String::new(),
+            agent,
+            history: self.earlier.clone().into_iter().collect(),
+            elements: Vec::new(),
+            turns: 0,
+            failures: 0,
         };
         self.work(job).await;
     }
 
     async fn work(&mut self, mut job: Job) {
-        while let Some(action) = job.queue.pop_front() {
-            let window = if needs_window(&action) {
-                match self.executor.send(Request::Probe).await {
-                    Ok(Response::Window { window }) => Some(window),
-                    _ => None,
+        loop {
+            while let Some(action) = job.queue.pop_front() {
+                match &action {
+                    Action::Reply { text } => return self.answer(&job, text),
+                    Action::Note { text } => {
+                        job.history.push(format!("Noted: {text}"));
+                        continue;
+                    }
+                    _ => {}
                 }
-            } else {
-                None
-            };
-            let context = Context {
-                permissions: &self.settings.permissions,
-                window: window.as_ref(),
-            };
-            match evaluate(action.clone(), &context) {
-                Verdict::Refuse(reason) => {
-                    self.log(&job.goal, Some(&action), "blocked", &reason);
-                    return self.fail_quietly(&reason);
+                let window = if needs_window(&action) {
+                    self.probe().await
+                } else {
+                    None
+                };
+                let context = Context {
+                    permissions: &self.settings.permissions,
+                    window: window.as_ref(),
+                };
+                match evaluate(action.clone(), &context) {
+                    Verdict::Refuse(reason) => {
+                        self.log(&job.goal, Some(&action), "blocked", &reason);
+                        return self.fail_quietly(&reason);
+                    }
+                    Verdict::Ask(pending) => {
+                        return self.ask(Waiting::Approval {
+                            pending,
+                            window,
+                            job,
+                        });
+                    }
+                    Verdict::Run(cleared) => match self.execute(cleared, window, job).await {
+                        Some(next) => job = next,
+                        None => return,
+                    },
                 }
-                Verdict::Ask(pending) => {
-                    return self.ask(Waiting::Approval {
-                        pending,
-                        window,
-                        job,
-                    });
-                }
-                Verdict::Run(cleared) => match self.execute(cleared, window, job).await {
-                    Some(next) => job = next,
-                    None => return,
-                },
+            }
+            if !job.agent || !self.think(&mut job).await {
+                break;
             }
         }
-        self.finish(&job);
+        if !job.agent {
+            self.finish(&job);
+        }
+    }
+
+    async fn probe(&mut self) -> Option<Window> {
+        match self.executor.send(Request::Probe).await {
+            Ok(Response::Window { window }) => Some(window),
+            _ => None,
+        }
+    }
+
+    async fn observe(&mut self, job: &mut Job) -> String {
+        job.elements.clear();
+        let Some(window) = self.probe().await else {
+            return "The screen could not be read.".to_owned();
+        };
+        let context = Context {
+            permissions: &self.settings.permissions,
+            window: Some(&window),
+        };
+        if let Verdict::Refuse(reason) = evaluate(Action::ReadWindow {}, &context) {
+            return format!("The window in front may not be read: {reason}.");
+        }
+        match self.executor.send(Request::Observe { window }).await {
+            Ok(Response::Observation { text, elements }) => {
+                job.elements = elements;
+                text
+            }
+            Ok(Response::Failed { reason }) | Err(reason) => reason,
+            Ok(_) => "The screen could not be read.".to_owned(),
+        }
+    }
+
+    async fn think(&mut self, job: &mut Job) -> bool {
+        if job.turns == MAX_TURNS {
+            self.fail(&job.goal, None, "That took too many steps, so I stopped");
+            return false;
+        }
+        job.turns += 1;
+        let screen = self.observe(job).await;
+        self.show(View::new(Orb::Thinking, "Thinking").note(&job.goal).local());
+        self.speak().await;
+        let recent = job.history.len().saturating_sub(MAX_HISTORY);
+        let actions = match self
+            .planner
+            .next(&job.goal, &job.history[recent..], &screen)
+            .await
+        {
+            Ok(actions) => actions,
+            Err(reason) => {
+                self.fail(&job.goal, None, &reason);
+                return false;
+            }
+        };
+        if actions.is_empty() {
+            if job.turns == 1 {
+                self.fail(&job.goal, None, "I do not know how to do that yet");
+            } else {
+                self.finish(job);
+            }
+            return false;
+        }
+        if actions.len() > MAX_STEPS {
+            self.fail(
+                &job.goal,
+                None,
+                "That needs too many steps, so I did not start",
+            );
+            return false;
+        }
+        for mut action in actions {
+            if let Action::ClickElement {
+                name,
+                target: Some(number),
+            } = &mut action
+            {
+                match number.checked_sub(1).and_then(|i| job.elements.get(i)) {
+                    Some(found) => name.clone_from(found),
+                    None => {
+                        job.history
+                            .push(format!("There is no element number {number}."));
+                        job.queue.clear();
+                        return true;
+                    }
+                }
+            }
+            job.steps.push(action.summary());
+            job.queue.push_back(action);
+        }
+        let summaries: Vec<String> = job.queue.iter().map(Action::summary).collect();
+        let repeats = |s: &String| {
+            job.history
+                .iter()
+                .filter(|h| h.contains(s.as_str()))
+                .count()
+        };
+        if summaries.iter().any(|s| repeats(s) >= MAX_FAILURES) {
+            self.fail(&job.goal, None, "I kept repeating a step, so I stopped");
+            return false;
+        }
+        true
+    }
+
+    fn answer(&mut self, job: &Job, text: &str) {
+        self.log(&job.goal, None, "read", text);
+        self.earlier = Some(format!(
+            "Earlier the user said \"{}\" and you answered \"{text}\".",
+            job.goal
+        ));
+        self.advance(Phase::Done);
+        self.show(View::new(Orb::Replying, text).local());
     }
 
     fn within_rate(&mut self) -> bool {
@@ -278,6 +428,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         }
         self.advance(Phase::Executing);
         self.show(View::working(&job.steps, job.at, action.leaves_pc()));
+        self.speak().await;
         let response = self.perform(&action, window, &job).await;
         self.advance(Phase::Verifying);
         match response {
@@ -295,6 +446,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             }
             Ok(Response::Done { summary }) => {
                 self.log(&job.goal, Some(&action), &tier, "done");
+                job.history.push(format!("{}: {summary}", action.summary()));
                 job.last = summary;
                 job.at += 1;
                 Some(job)
@@ -313,10 +465,20 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 None
             }
             Ok(Response::Failed { reason }) | Err(reason) => {
+                job.failures += 1;
+                if job.agent && job.failures < MAX_FAILURES && !reason.contains("I paused") {
+                    self.log(&job.goal, Some(&action), &tier, &reason);
+                    job.history
+                        .push(format!("{} failed: {reason}", action.summary()));
+                    job.queue.clear();
+                    return Some(job);
+                }
                 self.fail(&job.goal, Some(&action), &reason);
                 None
             }
-            Ok(Response::Window { .. } | Response::Stepped { .. }) => {
+            Ok(
+                Response::Window { .. } | Response::Stepped { .. } | Response::Observation { .. },
+            ) => {
                 self.fail(
                     &job.goal,
                     Some(&action),
@@ -358,7 +520,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             };
             if !more {
                 return Ok(match action {
-                    Action::WebSearch { .. } => Response::Shot { image },
+                    Action::WebSearch { .. } if !job.agent => Response::Shot { image },
                     _ => Response::Done { summary: label },
                 });
             }
@@ -395,7 +557,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
 
     async fn answer_from(&mut self, job: Job, content: &str) {
         self.show(View::new(Orb::Thinking, "Reading").local());
-        match self.planner.plan(&job.goal, Some(content)).await {
+        match self.planner.read(&job.goal, content).await {
             Ok(actions) => match actions.as_slice() {
                 [Action::Reply { text }] => {
                     self.advance(Phase::Done);
@@ -454,6 +616,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 if let Some(job) = self.execute(pending.confirm(consent), window, job).await {
                     self.work(job).await;
                 }
+                self.speak().await;
             }
             other => {
                 self.waiting = other;
@@ -482,6 +645,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 };
                 job.queue.push_front(choose(action, chosen.clone()));
                 self.work(job).await;
+                self.speak().await;
             }
             other => {
                 self.waiting = other;

@@ -30,8 +30,28 @@ const FILLERS: &[&str] = &[
     "okay",
 ];
 const VERBS: &[&str] = &[
-    "open", "launch", "start", "search", "type", "click", "switch", "go", "send", "draft", "write",
-    "read", "find", "play", "close", "press", "email",
+    "open",
+    "launch",
+    "start",
+    "search",
+    "type",
+    "click",
+    "switch",
+    "go",
+    "send",
+    "draft",
+    "write",
+    "read",
+    "find",
+    "play",
+    "close",
+    "press",
+    "email",
+    "tell",
+    "compare",
+    "give",
+    "summarise",
+    "summarize",
 ];
 const NUMBERS: &[&str] = &[
     "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
@@ -75,6 +95,7 @@ fn after<'a>(text: &'a str, prefixes: &[&str]) -> Option<&'a str> {
 fn is_compound(lower: &str) -> bool {
     lower.contains(" then ")
         || lower
+            .replace(", ", " and ")
             .split(" and ")
             .skip(1)
             .any(|rest| VERBS.iter().any(|v| rest.split(' ').next() == Some(*v)))
@@ -168,7 +189,10 @@ fn command(text: &str) -> Option<Action> {
         });
     }
     if let Some(name) = after(text, &["click on", "click"]) {
-        return Some(Action::ClickElement { name: owned(name) });
+        return Some(Action::ClickElement {
+            name: owned(name),
+            target: None,
+        });
     }
     if let Some(title) = after(text, &["switch to"]) {
         return Some(Action::FocusWindow {
@@ -277,6 +301,8 @@ mod tests {
     fn compound_and_open_ended_requests_go_to_the_planner() {
         for heard in [
             "open Firefox and search for rust",
+            "search for the Rust blog, open the newest post and tell me one feature",
+            "search for flights to Rome and compare the prices",
             "send the report to Sam",
             "open the file I was working on yesterday afternoon",
             "what is on my calendar",

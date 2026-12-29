@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,7 @@ use crate::{apps, cursor, input, screen, ui, win};
 const WAIT: Duration = Duration::from_secs(8);
 const POLL: Duration = Duration::from_millis(150);
 const SETTLE: Duration = Duration::from_millis(1200);
+const PAGE_TEXT: usize = 3500;
 const SEARCH_PAGE: &str = "https://www.google.com/";
 const GAMES: &[&str] = &[
     "VALORANT.exe",
@@ -40,11 +42,32 @@ fn no_game() -> Outcome<()> {
     }
 }
 
+thread_local! {
+    static SEEN: RefCell<Vec<(String, UIElement)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn refocus(expected: &Window) {
+    let found = win::windows_with_titles().into_iter().find(|(handle, _)| {
+        let window = win::describe(*handle);
+        window.process == expected.process && window.title == expected.title
+    });
+    if let Some((handle, _)) = found
+        && input::claim_input()
+            .and_then(|()| win::focus(handle))
+            .is_ok()
+    {
+        thread::sleep(POLL);
+    }
+}
+
 fn front(approved: Option<&Window>) -> Outcome<(HWND, Window)> {
     no_game()?;
+    let expected = approved.ok_or("I do not know which window you meant")?;
+    if win::describe(win::foreground()).process != expected.process {
+        refocus(expected);
+    }
     let handle = win::foreground();
     let current = win::describe(handle);
-    let expected = approved.ok_or("I do not know which window you meant")?;
     if current.own || current.process != expected.process {
         return Err(format!(
             "I expected {} in front but found {}, so I did not act",
@@ -110,6 +133,33 @@ pub fn look(window: &Window) -> Outcome<Response> {
     Ok(Response::Shot {
         image: screen::capture(handle)?,
     })
+}
+
+pub fn observe(window: &Window) -> Outcome<Response> {
+    let (handle, current) = front(Some(window))?;
+    let (found, visible) = ui::observe(handle)?;
+    let mut text = format!("Window: {} ({})\n", current.title, current.process);
+    for (number, (kind, name, _)) in found.iter().enumerate() {
+        text.push_str(&format!("[{}] {kind} \"{name}\"\n", number + 1));
+    }
+    let others: Vec<String> = win::windows_with_titles()
+        .into_iter()
+        .map(|(_, title)| title)
+        .filter(|title| *title != current.title && !title.starts_with("Ishara"))
+        .take(8)
+        .collect();
+    text.push_str(&format!("Other open windows: {}\n", others.join(" | ")));
+    let page: String = visible.chars().take(PAGE_TEXT).collect();
+    text.push_str("Visible text:\n");
+    text.push_str(&page);
+    let elements = found.iter().map(|(_, name, _)| name.clone()).collect();
+    SEEN.set(
+        found
+            .into_iter()
+            .map(|(_, name, element)| (name, element))
+            .collect(),
+    );
+    Ok(Response::Observation { text, elements })
 }
 
 fn point_at(element: &UIElement, watch: &input::Watch) -> Outcome<()> {
@@ -267,12 +317,12 @@ fn control(action: &Action, approved: Option<&Window>) -> Outcome<Response> {
             input::press(*key)?;
             Ok(done(action.summary()))
         }
-        Action::ClickElement { name } => click(handle, name, &watch),
+        Action::ClickElement { name, target } => click(handle, name, *target, &watch),
         Action::SendEmail {} => {
             if !current.title.to_lowercase().contains("mail") {
                 return Err("The window in front is not your mail".into());
             }
-            match click(handle, "Send", &watch)? {
+            match click(handle, "Send", None, &watch)? {
                 Response::Choices { .. } => {
                     Err("I found more than one Send button, so I did not press any".into())
                 }
@@ -286,20 +336,39 @@ fn control(action: &Action, approved: Option<&Window>) -> Outcome<Response> {
     }
 }
 
-fn click(handle: HWND, name: &str, watch: &input::Watch) -> Outcome<Response> {
-    let element = match ui::find(handle, name)? {
-        ui::Found::One(element) => element,
-        ui::Found::Several(options) => return Ok(Response::Choices { options }),
+fn click(
+    handle: HWND,
+    name: &str,
+    target: Option<usize>,
+    watch: &input::Watch,
+) -> Outcome<Response> {
+    let seen = target.and_then(|number| {
+        SEEN.with_borrow(|seen| {
+            number
+                .checked_sub(1)
+                .and_then(|i| seen.get(i))
+                .filter(|(known, _)| known == name)
+                .map(|(_, element)| element.clone())
+        })
+    });
+    let element = match seen {
+        Some(element) => element,
+        None => match ui::find(handle, name)? {
+            ui::Found::One(element) => element,
+            ui::Found::Several(options) => return Ok(Response::Choices { options }),
+        },
     };
     point_at(&element, watch)?;
     let before = screen::capture(handle)?;
     watch.check()?;
     ui::activate(&element)?;
     thread::sleep(SETTLE);
-    if screen::capture(handle)? == before {
-        return Err(format!("I clicked “{name}”, but nothing changed"));
-    }
-    stepped(handle, format!("Clicked {name}"), None, false)
+    let label = if ui::is_field(&element) || screen::capture(handle)? != before {
+        format!("Clicked {name}")
+    } else {
+        format!("Clicked {name}, but nothing visibly changed")
+    };
+    stepped(handle, label, None, false)
 }
 
 fn page(address: &str, label: String, expect: &str) -> Outcome<Response> {
