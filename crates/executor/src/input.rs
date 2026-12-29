@@ -224,6 +224,12 @@ pub fn type_text(text: &str, watch: &Watch, resume: impl Fn() -> Outcome<()>) ->
     Ok(())
 }
 
+pub fn new_tab() -> Outcome<()> {
+    send(&chord(&[VK_CONTROL, VIRTUAL_KEY(u16::from(b'T'))]))?;
+    thread::sleep(IDLE / 4);
+    Ok(())
+}
+
 pub fn visit(address: &str) -> Outcome<()> {
     send(&chord(&[VK_CONTROL, VIRTUAL_KEY(u16::from(b'L'))]))?;
     thread::sleep(FRAME);

@@ -15,9 +15,9 @@ use crate::{apps, cursor, input, screen, ui, win};
 
 const WAIT: Duration = Duration::from_secs(8);
 const POLL: Duration = Duration::from_millis(150);
-const SETTLE: Duration = Duration::from_millis(1200);
+const SETTLE: Duration = Duration::from_millis(700);
 const PAGE_TEXT: usize = 3500;
-const LOAD: Duration = Duration::from_millis(900);
+const LOAD: Duration = Duration::from_millis(500);
 const SEARCH_PAGE: &str = "https://www.google.com/search";
 const GAMES: &[&str] = &[
     "VALORANT.exe",
@@ -46,7 +46,7 @@ fn no_game() -> Outcome<()> {
 
 thread_local! {
     static SEEN: RefCell<Vec<(String, UIElement)>> = const { RefCell::new(Vec::new()) };
-    static TAB: RefCell<String> = const { RefCell::new(String::new()) };
+    static TAB: RefCell<Option<(isize, UIElement)>> = const { RefCell::new(None) };
 }
 
 fn refocus(expected: &Window) {
@@ -169,33 +169,78 @@ fn point_at(element: &UIElement, watch: &input::Watch) -> Outcome<()> {
     )
 }
 
-fn visit(url: &str, title: &str) -> Outcome<HWND> {
-    no_game()?;
-    let browser = win::default_browser()?;
-    let ours = |w: &Window| w.process.eq_ignore_ascii_case(&browser);
-    let mine = TAB.with_borrow(String::clone);
-    let tab = win::windows_with_titles().into_iter().find(|(handle, _)| {
-        let window = win::describe(*handle);
-        !mine.is_empty() && ours(&window) && window.title == mine
+fn browser() -> Outcome<(std::path::PathBuf, String)> {
+    let path = win::default_browser()?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .ok_or("I could not tell which browser you use")?;
+    Ok((path, name))
+}
+
+fn is_our_tab(handle: HWND) -> bool {
+    let ours = TAB.with_borrow(|tab| {
+        tab.as_ref()
+            .filter(|(window, _)| *window == handle.0 as isize)
+            .map(|(_, element)| element.clone())
     });
-    match tab {
-        Some((handle, _)) => {
-            input::wait_until_idle();
-            input::claim_input()?;
-            win::focus(handle)?;
-            thread::sleep(POLL);
-            front(Some(&win::describe(handle)))?;
-            input::visit(url)?;
-        }
-        None => win::shell_open(url)?,
-    }
-    let title = title.to_lowercase();
+    ours.is_some_and(|tab| {
+        ui::selected_tab(handle)
+            .is_some_and(|now| now.get_runtime_id().ok() == tab.get_runtime_id().ok())
+    })
+}
+
+fn keep_tab(handle: HWND) {
+    TAB.set(ui::selected_tab(handle).map(|tab| (handle.0 as isize, tab)));
+}
+
+fn go_to_tab(handle: HWND) -> Outcome<()> {
+    input::wait_until_idle();
+    input::claim_input()?;
+    win::focus(handle)?;
     thread::sleep(POLL);
-    let handle =
-        bring(|w| ours(w) && w.title != mine && w.title.to_lowercase().contains(&title))
-            .ok_or_else(|| format!("I opened the page, but {browser} did not come to the front"))?;
+    front(Some(&win::describe(handle)))?;
+    let reused = TAB.with_borrow(|tab| {
+        tab.as_ref()
+            .is_some_and(|(window, element)| *window == handle.0 as isize && ui::select(element))
+    });
+    if reused { Ok(()) } else { input::new_tab() }
+}
+
+fn visit(url: &str) -> Outcome<HWND> {
+    no_game()?;
+    let (path, name) = browser()?;
+    let ours = |w: &Window| w.process.eq_ignore_ascii_case(&name);
+    let open: Vec<HWND> = win::windows_with_titles()
+        .into_iter()
+        .map(|(handle, _)| handle)
+        .filter(|handle| ours(&win::describe(*handle)))
+        .collect();
+    let remembered = TAB.with_borrow(|tab| tab.as_ref().map(|(window, _)| *window));
+    let target = open
+        .iter()
+        .find(|handle| Some(handle.0 as isize) == remembered)
+        .or_else(|| open.first())
+        .copied();
+    let handle = match target {
+        Some(handle) => {
+            go_to_tab(handle)?;
+            let before = win::describe(handle).title;
+            input::visit(url)?;
+            wait(|| (win::describe(handle).title != before).then_some(()));
+            handle
+        }
+        None => {
+            input::claim_input()?;
+            std::process::Command::new(&path)
+                .args(["--new-window", url])
+                .spawn()
+                .map_err(win::fail)?;
+            bring(ours).ok_or_else(|| format!("I started {name}, but its window did not appear"))?
+        }
+    };
     thread::sleep(LOAD);
-    TAB.set(win::describe(handle).title);
+    keep_tab(handle);
     Ok(handle)
 }
 
@@ -208,7 +253,13 @@ fn open_app(name: &str) -> Outcome<Response> {
         .filter(|i| !is_blocked_program(names[*i]))
         .collect();
     let index = match matches.as_slice() {
-        [] => return Err(format!("I could not find an app called {name}")),
+        [] => {
+            return page(
+                &url(SEARCH_PAGE, &[("q", name)]),
+                format!("Searched for {name}"),
+                None,
+            );
+        }
         [only] => *only,
         several => {
             return Ok(Response::Choices {
@@ -221,9 +272,17 @@ fn open_app(name: &str) -> Outcome<Response> {
         }
     };
     let name = names[index];
+    let wanted = name.to_lowercase();
+    if let Some((handle, _)) = win::windows_with_titles()
+        .into_iter()
+        .find(|(_, title)| title.to_lowercase().ends_with(&wanted))
+    {
+        input::claim_input()?;
+        win::focus(handle)?;
+        return stepped(handle, format!("Switched to {name}"), None);
+    }
     let before = win::foreground();
     apps[index].launch()?;
-    let wanted = name.to_lowercase();
     let handle = wait(|| {
         let handle = win::foreground();
         let window = win::describe(handle);
@@ -364,7 +423,7 @@ fn click(
     let before = screen::capture(handle)?;
     watch.check()?;
     front(Some(&win::describe(handle)))?;
-    let ours = TAB.with_borrow(|tab| *tab == win::describe(handle).title);
+    let ours = is_our_tab(handle);
     ui::activate(&element)?;
     thread::sleep(SETTLE);
     let label = if ui::is_field(&element) || screen::capture(handle)? != before {
@@ -373,13 +432,13 @@ fn click(
         format!("Clicked {name}, but nothing visibly changed")
     };
     if ours {
-        TAB.set(win::describe(handle).title);
+        keep_tab(handle);
     }
     stepped(handle, label, None)
 }
 
-fn page(address: &str, title: &str, label: String, expect: Option<&str>) -> Outcome<Response> {
-    let handle = visit(address, title)?;
+fn page(address: &str, label: String, expect: Option<&str>) -> Outcome<Response> {
+    let handle = visit(address)?;
     stepped(handle, label, expect.map(str::to_owned))
 }
 
@@ -388,13 +447,11 @@ pub fn run(action: &Action, window: Option<&Window>, folder: Option<&str>) -> Ou
         Action::OpenApp { name } => open_app(name),
         Action::OpenUrl { url } => page(
             url,
-            "",
             format!("Opened {url}"),
             Some("A web browser shows a loaded page, not a blank tab or an error."),
         ),
         Action::WebSearch { query } => page(
             &url(SEARCH_PAGE, &[("q", query)]),
-            query,
             format!("Searched for {query}"),
             None,
         ),
@@ -409,7 +466,6 @@ pub fn run(action: &Action, window: Option<&Window>, folder: Option<&str>) -> Ou
                     ("body", body),
                 ],
             ),
-            "",
             "Opened the draft. Say “send it” when you are ready".to_owned(),
             Some("A Gmail window shows an email draft being written."),
         ),

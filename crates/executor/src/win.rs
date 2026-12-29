@@ -1,5 +1,8 @@
+use std::path::PathBuf;
+
 use ishara_domain::policy::Window;
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -7,7 +10,8 @@ use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Shell::{
-    ASSOCF_NONE, ASSOCSTR_EXECUTABLE, AssocQueryStringW, ShellExecuteW,
+    ASSOCF_NONE, ASSOCSTR_EXECUTABLE, AssocQueryStringW, IVirtualDesktopManager, ShellExecuteW,
+    VirtualDesktopManager,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
@@ -74,7 +78,7 @@ fn process_name(window: HWND) -> String {
     path.rsplit('\\').next().unwrap_or_default().to_owned()
 }
 
-pub fn default_browser() -> Outcome<String> {
+pub fn default_browser() -> Outcome<PathBuf> {
     let mut buffer = [0u16; 1024];
     let mut length = 1024;
     // SAFETY: the buffer is writable and its length is passed alongside it.
@@ -90,7 +94,7 @@ pub fn default_browser() -> Outcome<String> {
     };
     found.ok().map_err(fail)?;
     let path = String::from_utf16_lossy(&buffer[..(length as usize).saturating_sub(1)]);
-    Ok(path.rsplit('\\').next().unwrap_or_default().to_owned())
+    Ok(PathBuf::from(path))
 }
 
 pub fn foreground() -> HWND {
@@ -123,10 +127,21 @@ unsafe extern "system" fn collect(window: HWND, list: LPARAM) -> BOOL {
     true.into()
 }
 
+pub fn on_current_desktop(window: HWND) -> bool {
+    // SAFETY: COM is initialised in `main`; the class and interface ids match.
+    let manager: windows::core::Result<IVirtualDesktopManager> =
+        unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_ALL) };
+    // SAFETY: a stale handle makes the call fail without undefined behaviour.
+    manager
+        .and_then(|m| unsafe { m.IsWindowOnCurrentVirtualDesktop(window) })
+        .is_ok_and(|on| on.as_bool())
+}
+
 pub fn windows_with_titles() -> Vec<(HWND, String)> {
     let mut list: Vec<(HWND, String)> = Vec::new();
     // SAFETY: the callback only runs during this call, while `list` is borrowed.
     let _ = unsafe { EnumWindows(Some(collect), LPARAM(&raw mut list as isize)) };
+    list.retain(|(window, _)| on_current_desktop(*window));
     list
 }
 

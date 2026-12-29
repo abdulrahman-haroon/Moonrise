@@ -1,6 +1,6 @@
 use ishara_domain::router::rank;
 use uiautomation::controls::ControlType;
-use uiautomation::patterns::UIInvokePattern;
+use uiautomation::patterns::{UIInvokePattern, UISelectionItemPattern};
 use uiautomation::types::{Handle, TreeScope, UIProperty};
 use uiautomation::variants::Variant;
 use uiautomation::{UIAutomation, UIElement};
@@ -69,6 +69,34 @@ fn visible(element: &UIElement) -> bool {
 
 pub fn focused() -> Option<UIElement> {
     UIAutomation::new().ok()?.get_focused_element().ok()
+}
+
+pub fn selected_tab(window: HWND) -> Option<UIElement> {
+    let automation = UIAutomation::new().ok()?;
+    let title = win::describe(window).title;
+    let condition = automation
+        .create_property_condition(
+            UIProperty::ControlType,
+            Variant::from(ControlType::TabItem as i32),
+            None,
+        )
+        .ok()?;
+    let tabs = root(&automation, window)
+        .ok()?
+        .find_all(TreeScope::Descendants, &condition)
+        .ok()?;
+    tabs.into_iter().find(|tab| {
+        let selected = tab
+            .get_pattern::<UISelectionItemPattern>()
+            .and_then(|p| p.is_selected());
+        selected.unwrap_or(false) && tab.get_name().is_ok_and(|n| title.starts_with(&n))
+    })
+}
+
+pub fn select(tab: &UIElement) -> bool {
+    tab.get_pattern::<UISelectionItemPattern>()
+        .and_then(|p| p.select())
+        .is_ok()
 }
 
 pub fn find(window: HWND, name: &str) -> Outcome<Found> {
