@@ -33,7 +33,8 @@
         "url": "index.html#panel",
         "width": 920,
         "height": 720,
-        "visible": false
+        "visible": false,
+        "focus": false
       }
     ],
     "security": {
