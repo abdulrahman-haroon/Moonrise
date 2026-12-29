@@ -21,6 +21,8 @@ pub use view::{Orb, View};
 
 const MAX_STEPS: usize = 8;
 const MAX_ACTIONS_PER_MINUTE: usize = 30;
+const MAX_STAGES: usize = 6;
+const LOOKS: usize = 3;
 
 struct Job {
     goal: String,
@@ -276,14 +278,21 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         }
         self.advance(Phase::Executing);
         self.show(View::working(&job.steps, job.at, action.leaves_pc()));
-        let request = Request::Run {
-            action: action.clone(),
-            window,
-            folder: self.settings.folder.clone(),
-        };
-        let response = self.executor.send(request).await;
+        let response = self.perform(&action, window, &job).await;
         self.advance(Phase::Verifying);
         match response {
+            Ok(Response::Shot { image }) => {
+                self.log(&job.goal, Some(&action), &tier, "done");
+                self.show(View::new(Orb::Thinking, "Reading the screen").local());
+                match self.planner.see(&job.goal, &image).await {
+                    Ok(text) => {
+                        self.advance(Phase::Done);
+                        self.show(View::new(Orb::Replying, &text).local());
+                    }
+                    Err(reason) => self.fail(&job.goal, None, &reason),
+                }
+                None
+            }
             Ok(Response::Done { summary }) => {
                 self.log(&job.goal, Some(&action), &tier, "done");
                 job.last = summary;
@@ -307,7 +316,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 self.fail(&job.goal, Some(&action), &reason);
                 None
             }
-            Ok(Response::Window { .. }) => {
+            Ok(Response::Window { .. } | Response::Stepped { .. }) => {
                 self.fail(
                     &job.goal,
                     Some(&action),
@@ -316,6 +325,72 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 None
             }
         }
+    }
+
+    async fn perform(
+        &mut self,
+        action: &Action,
+        mut window: Option<Window>,
+        job: &Job,
+    ) -> Result<Response, String> {
+        for stage in 0..MAX_STAGES {
+            let request = Request::Run {
+                action: action.clone(),
+                window: window.clone(),
+                folder: self.settings.folder.clone(),
+                stage,
+            };
+            let response = self.executor.send(request).await?;
+            let Response::Stepped {
+                label,
+                expect,
+                window: left,
+                image,
+                more,
+            } = response
+            else {
+                return Ok(response);
+            };
+            self.show(View::working(&job.steps, job.at, action.leaves_pc()).note(&label));
+            let image = match expect {
+                Some(expect) => self.verify(&label, &expect, &left, image).await?,
+                None => image,
+            };
+            if !more {
+                return Ok(match action {
+                    Action::WebSearch { .. } => Response::Shot { image },
+                    _ => Response::Done { summary: label },
+                });
+            }
+            window = Some(left);
+        }
+        Err("That took too many steps, so I stopped".to_owned())
+    }
+
+    async fn verify(
+        &mut self,
+        label: &str,
+        expect: &str,
+        window: &Window,
+        mut image: String,
+    ) -> Result<String, String> {
+        for look in 1.. {
+            let Err(seen) = self.planner.check(expect, &image).await else {
+                break;
+            };
+            if look == LOOKS {
+                return Err(format!("“{label}” did not work. I see: {seen}"));
+            }
+            let request = Request::Look {
+                window: window.clone(),
+            };
+            match self.executor.send(request).await? {
+                Response::Shot { image: next } => image = next,
+                Response::Failed { reason } => return Err(reason),
+                _ => return Err("The executor answered out of turn".to_owned()),
+            }
+        }
+        Ok(image)
     }
 
     async fn answer_from(&mut self, job: Job, content: &str) {

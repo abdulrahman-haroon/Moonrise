@@ -10,6 +10,18 @@ pub trait Planner: Send {
         goal: &str,
         content: Option<&str>,
     ) -> impl Future<Output = Result<Vec<Action>, String>> + Send;
+
+    fn check(
+        &mut self,
+        expect: &str,
+        image: &str,
+    ) -> impl Future<Output = Result<(), String>> + Send;
+
+    fn see(
+        &mut self,
+        goal: &str,
+        image: &str,
+    ) -> impl Future<Output = Result<String, String>> + Send;
 }
 
 pub trait Executor: Send {

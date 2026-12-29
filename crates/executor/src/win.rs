@@ -6,7 +6,9 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::Shell::{
+    ASSOCF_NONE, ASSOCSTR_EXECUTABLE, AssocQueryStringW, ShellExecuteW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
     IsWindowVisible, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
@@ -70,6 +72,25 @@ fn process_name(window: HWND) -> String {
     }
     let path = String::from_utf16_lossy(&buffer[..length as usize]);
     path.rsplit('\\').next().unwrap_or_default().to_owned()
+}
+
+pub fn default_browser() -> Outcome<String> {
+    let mut buffer = [0u16; 1024];
+    let mut length = 1024;
+    // SAFETY: the buffer is writable and its length is passed alongside it.
+    let found = unsafe {
+        AssocQueryStringW(
+            ASSOCF_NONE,
+            ASSOCSTR_EXECUTABLE,
+            w!("https"),
+            w!("open"),
+            Some(PWSTR(buffer.as_mut_ptr())),
+            &mut length,
+        )
+    };
+    found.ok().map_err(fail)?;
+    let path = String::from_utf16_lossy(&buffer[..(length as usize).saturating_sub(1)]);
+    Ok(path.rsplit('\\').next().unwrap_or_default().to_owned())
 }
 
 pub fn foreground() -> HWND {

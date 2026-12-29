@@ -7,19 +7,43 @@ use crate::policy::Window;
 #[serde(tag = "request", rename_all = "snake_case")]
 pub enum Request {
     Probe,
+    Look {
+        window: Window,
+    },
     Run {
         action: Action,
         window: Option<Window>,
         folder: Option<String>,
+        stage: usize,
     },
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "response", rename_all = "snake_case")]
 pub enum Response {
-    Window { window: Window },
-    Done { summary: String },
-    Choices { options: Vec<String> },
-    Content { text: String },
-    Failed { reason: String },
+    Window {
+        window: Window,
+    },
+    Done {
+        summary: String,
+    },
+    Choices {
+        options: Vec<String>,
+    },
+    Content {
+        text: String,
+    },
+    Failed {
+        reason: String,
+    },
+    Shot {
+        image: String,
+    },
+    Stepped {
+        label: String,
+        expect: Option<String>,
+        window: Window,
+        image: String,
+        more: bool,
+    },
 }

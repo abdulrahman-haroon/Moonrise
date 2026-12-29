@@ -21,6 +21,16 @@ struct FakePlanner(Shared, Vec<Result<Vec<Action>, String>>);
 struct FakeExecutor(Shared, &'static str, Vec<Response>);
 struct FakeAudit(Shared);
 
+fn stepped(more: bool) -> Response {
+    Response::Stepped {
+        label: "Typing".to_owned(),
+        expect: Some("typed".to_owned()),
+        window: Window::default(),
+        image: "shot".to_owned(),
+        more,
+    }
+}
+
 impl Planner for FakePlanner {
     async fn plan(&mut self, goal: &str, content: Option<&str>) -> Result<Vec<Action>, String> {
         self.0
@@ -34,11 +44,26 @@ impl Planner for FakePlanner {
             self.1.remove(0)
         }
     }
+
+    async fn check(&mut self, _expect: &str, image: &str) -> Result<(), String> {
+        if image == "blank" {
+            Err("an empty page".to_owned())
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn see(&mut self, _goal: &str, image: &str) -> Result<String, String> {
+        Ok(format!("read {image}"))
+    }
 }
 
 impl Executor for FakeExecutor {
     async fn send(&mut self, request: Request) -> Result<Response, String> {
         match request {
+            Request::Look { .. } => Ok(Response::Shot {
+                image: "blank".to_owned(),
+            }),
             Request::Probe => Ok(Response::Window {
                 window: Window {
                     process: self.1.to_owned(),
@@ -242,4 +267,34 @@ async fn an_answer_to_an_earlier_question_is_ignored() {
     engine.confirm(Consent::Click, first).await;
     assert!(world.lock().unwrap().ran.is_empty());
     assert_eq!(last(&world).question, engine.question());
+}
+
+#[tokio::test]
+async fn a_search_checks_every_stage_and_reads_the_answer() {
+    let search = Action::WebSearch {
+        query: "brl to eur".to_owned(),
+    };
+    let (mut engine, world) = engine(
+        vec![Ok(vec![search.clone()])],
+        vec![stepped(true), stepped(false)],
+    );
+    say(&mut engine, "what is one real in euros").await;
+    assert_eq!(world.lock().unwrap().ran, [search.clone(), search]);
+    assert_eq!(last(&world).line, "read shot");
+}
+
+#[tokio::test]
+async fn a_stage_that_cannot_be_confirmed_stops_the_job() {
+    let failed = Response::Stepped {
+        label: "Typing".to_owned(),
+        expect: Some("typed".to_owned()),
+        window: Window::default(),
+        image: "blank".to_owned(),
+        more: true,
+    };
+    let (mut engine, world) = engine(vec![Ok(vec![open("A"), open("B")])], vec![failed]);
+    say(&mut engine, "open A and open B").await;
+    assert_eq!(world.lock().unwrap().ran, [open("A")]);
+    assert_eq!(last(&world).state, Orb::Error);
+    assert!(last(&world).line.contains("an empty page"));
 }
