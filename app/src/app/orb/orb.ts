@@ -1,0 +1,141 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+
+import { BRIDGE, Config, IDLE, OrbState, View } from '../bridge';
+import { OrbRenderer } from './renderer';
+
+const IDLE_HEIGHT = 190;
+const OVERLAY_TOP = 122;
+const MARGIN = 40;
+const COLLAPSE_MS = 450;
+
+const LINGER: Partial<Record<OrbState, number>> = {
+  done: 3000,
+  stopped: 2500,
+  error: 7000,
+  replying: 9000,
+};
+
+@Component({
+  selector: 'app-orb',
+  templateUrl: './orb.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class Orb {
+  private readonly bridge = inject(BRIDGE);
+  private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
+  private readonly say = viewChild.required<ElementRef<HTMLElement>>('say');
+
+  protected readonly view = signal<View>(IDLE);
+  protected readonly muted = signal(false);
+  protected readonly listening = signal(false);
+  private readonly readAloud = signal(false);
+  private readonly renderer = signal<OrbRenderer | null>(null);
+
+  protected readonly state = computed<OrbState>(() => {
+    if (this.muted()) return 'muted';
+    return this.listening() ? 'listening' : this.view().state;
+  });
+  protected readonly open = computed(() => this.state() !== 'idle' && this.state() !== 'muted');
+  protected readonly words = computed(() =>
+    (this.view().line || (this.listening() ? 'Listening' : '')).split(' '),
+  );
+
+  private linger?: ReturnType<typeof setTimeout>;
+  private shrink?: ReturnType<typeof setTimeout>;
+
+  constructor() {
+    const destroy = inject(DestroyRef);
+    effect(() => this.renderer()?.show(this.state()));
+    void this.connect(destroy);
+    afterNextRender(() => {
+      this.renderer.set(new OrbRenderer(this.canvas().nativeElement));
+      const observer = new ResizeObserver(() => this.fit());
+      observer.observe(this.say().nativeElement);
+      destroy.onDestroy(() => {
+        observer.disconnect();
+        this.renderer()?.destroy();
+      });
+    });
+    effect(() => {
+      this.open();
+      this.fit();
+    });
+  }
+
+  protected confirm(): void {
+    void this.bridge.call('confirm', { question: this.view().question });
+  }
+
+  protected deny(): void {
+    void this.bridge.call('deny');
+  }
+
+  protected pick(number: number): void {
+    void this.bridge.call('pick', { number, question: this.view().question });
+  }
+
+  protected stop(): void {
+    void this.bridge.call('stop');
+  }
+
+  private async connect(destroy: DestroyRef): Promise<void> {
+    const listeners = await Promise.all([
+      this.bridge.on('view', (view) => this.receive(view)),
+      this.bridge.on('mic', ({ active, level }) => {
+        if (active) speechSynthesis?.cancel();
+        this.listening.set(active);
+        this.renderer()?.hear(level);
+      }),
+      this.bridge.on('muted', (muted) => this.muted.set(muted)),
+      this.bridge.on('config', (config) => this.readAloud.set(config.read_aloud)),
+    ]);
+    destroy.onDestroy(() => listeners.forEach((stop) => stop()));
+    const initial = await this.bridge.call<{ view: View; config: Config; muted: boolean }>(
+      'initial',
+    );
+    this.muted.set(initial.muted);
+    this.readAloud.set(initial.config.read_aloud);
+    this.receive(initial.view);
+  }
+
+  private receive(view: View): void {
+    clearTimeout(this.linger);
+    this.view.set(view);
+    const linger = view.question === null ? LINGER[view.state] : undefined;
+    if (linger) this.linger = setTimeout(() => this.view.set(IDLE), linger);
+    this.speak(view);
+  }
+
+  private speak(view: View): void {
+    if (!this.readAloud() || view.state === 'executing' || view.state === 'thinking') return;
+    const voice = speechSynthesis
+      .getVoices()
+      .find((v) => v.localService && v.lang.startsWith('en'));
+    if (!voice || !view.line) return;
+    const utterance = new SpeechSynthesisUtterance(view.line);
+    utterance.voice = voice;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(utterance);
+  }
+
+  private fit(): void {
+    clearTimeout(this.shrink);
+    const apply = (height: number) => void this.bridge.call('fit', { height });
+    if (this.open()) {
+      apply(OVERLAY_TOP + this.say().nativeElement.offsetHeight + MARGIN);
+    } else {
+      this.shrink = setTimeout(() => apply(IDLE_HEIGHT), COLLAPSE_MS);
+    }
+  }
+}

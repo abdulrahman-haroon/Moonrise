@@ -1,0 +1,51 @@
+<div class="orb" [attr.data-state]="state()">
+  <canvas #canvas aria-hidden="true"></canvas>
+</div>
+@if (state() === 'muted') {
+  <p class="tag">Muted</p>
+}
+<section #say class="say" [class.open]="open()" aria-label="Ishara" aria-live="polite">
+  <p class="line">
+    @for (word of words(); track $index) {
+      <span>{{ word }} </span>
+    }
+  </p>
+  @if (view().note; as note) {
+    <p class="note">{{ note }}</p>
+  }
+  @if (view().choices.length) {
+    <ol>
+      @for (choice of view().choices; track choice) {
+        <li>
+          <button type="button" (click)="pick($index + 1)">{{ $index + 1 }}. {{ choice }}</button>
+        </li>
+      }
+    </ol>
+  }
+  @if (view().state === 'confirm') {
+    <dl>
+      @for (row of view().preview; track row[0]) {
+        <dt>{{ row[0] }}</dt>
+        <dd>{{ row[1] }}</dd>
+      }
+    </dl>
+    <div class="actions">
+      <button type="button" class="primary" (click)="confirm()">Go ahead</button>
+      <button type="button" (click)="deny()">Cancel</button>
+    </div>
+    <p class="note">Or hold Ctrl+Alt+Period and say “confirm”.</p>
+  }
+  @if (view().state === 'executing') {
+    <ul class="steps">
+      @for (step of view().steps; track $index) {
+        <li [class.past]="$index < view().at" [class.current]="$index === view().at">{{ step }}</li>
+      }
+    </ul>
+    <div class="actions"><button type="button" (click)="stop()">Stop</button></div>
+  }
+  @if (view().leaves_pc !== null) {
+    <p class="where" [class.out]="view().leaves_pc">
+      {{ view().leaves_pc ? 'Leaves this PC' : 'On this PC' }}
+    </p>
+  }
+</section>
