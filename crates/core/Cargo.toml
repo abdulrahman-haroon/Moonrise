@@ -1,0 +1,16 @@
+[package]
+name = "ishara-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ishara-domain = { version = "0.1.0", path = "../domain" }
+serde = { version = "1.0.230", features = ["derive"] }
+
+[dev-dependencies]
+tokio = { version = "1.55.1", features = ["macros", "rt"] }
