@@ -206,6 +206,13 @@ pub fn wake(heard: &str, name: &str) -> Option<String> {
     if name.is_empty() {
         return None;
     }
+    let unglued = |w: String| {
+        ["hey", "hai", "ha", "hi"]
+            .iter()
+            .find_map(|greeting| w.strip_prefix(greeting).filter(|left| *left == name[0]))
+            .map(str::to_owned)
+            .unwrap_or(w)
+    };
     let mut rest = words.as_slice();
     let mut called = false;
     loop {
@@ -213,7 +220,11 @@ pub fn wake(heard: &str, name: &str) -> Option<String> {
             .first()
             .is_some_and(|w| matches!(bare(w).as_str(), "hey" | "hi" | "ok" | "okay"));
         let said = &rest[usize::from(skip)..];
-        let first: Vec<String> = said.iter().take(name.len()).map(|w| bare(w)).collect();
+        let first: Vec<String> = said
+            .iter()
+            .take(name.len())
+            .map(|w| unglued(bare(w)))
+            .collect();
         if said.len() < name.len() || !close(&first.join(" "), &name.join(" ")) {
             break;
         }
@@ -455,6 +466,11 @@ mod tests {
             Some("open Firefox.".to_owned())
         );
         assert_eq!(wake("Nova.", "Nova"), Some(String::new()));
+        assert_eq!(wake("Hainova.", "Nova"), Some(String::new()));
+        assert_eq!(
+            wake("Hanova, open Firefox", "Nova"),
+            Some("open Firefox".into())
+        );
         assert_eq!(wake("Nova, Nova.", "Nova"), Some(String::new()));
         assert_eq!(
             wake("Nova, hey Nova, open Firefox", "Nova"),

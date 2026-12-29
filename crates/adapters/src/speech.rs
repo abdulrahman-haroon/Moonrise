@@ -13,8 +13,10 @@ const MAX_SECONDS: u32 = 60;
 const VAD_MODEL: &str = "ggml-silero-v6.2.0.bin";
 const FRAME: usize = RATE as usize * 30 / 1000;
 const LEAD: usize = RATE as usize * 3 / 10;
-const PAUSE: usize = RATE as usize * 7 / 10;
+const PAUSE: usize = RATE as usize * 6 / 10;
 const LONGEST: usize = RATE as usize * 15;
+const SHORTEST: usize = RATE as usize * 2 / 10;
+const SHORT_CONTEXT: i32 = 768;
 const QUIETEST: f32 = 0.008;
 
 #[derive(Default)]
@@ -53,7 +55,7 @@ impl Segmenter {
             }
             if self.silence >= PAUSE || self.utterance.len() >= LONGEST {
                 let utterance = std::mem::take(&mut self.utterance);
-                if self.voiced >= LEAD {
+                if self.voiced >= SHORTEST {
                     finished.push(utterance);
                 }
                 self.voiced = 0;
@@ -253,6 +255,9 @@ impl Transcriber {
         params.set_no_context(true);
         if !hint.is_empty() {
             params.set_initial_prompt(hint);
+            if samples.len() <= LONGEST {
+                params.set_audio_ctx(SHORT_CONTEXT);
+            }
         }
         params.set_suppress_nst(true);
         params.set_print_progress(false);
