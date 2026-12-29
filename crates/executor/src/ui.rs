@@ -71,25 +71,6 @@ pub fn focused() -> Option<UIElement> {
     UIAutomation::new().ok()?.get_focused_element().ok()
 }
 
-pub fn search_box(window: HWND) -> Option<UIElement> {
-    let automation = UIAutomation::new().ok()?;
-    let found = automation
-        .create_matcher()
-        .from(root(&automation, window).ok()?)
-        .depth(40)
-        .timeout(0)
-        .filter_fn(Box::new(|e: &UIElement| {
-            let field = matches!(
-                e.get_control_type()?,
-                ControlType::ComboBox | ControlType::Edit
-            );
-            Ok(field && e.get_name()? == "Search" && !e.is_password()?)
-        }))
-        .find_all()
-        .ok()?;
-    found.into_iter().find(visible)
-}
-
 pub fn find(window: HWND, name: &str) -> Outcome<Found> {
     let automation = UIAutomation::new().map_err(fail)?;
     let missing = || format!("I could not find “{name}” in this window");
@@ -124,7 +105,10 @@ pub type Listed = (String, String, UIElement);
 
 pub fn observe(window: HWND) -> Outcome<(Vec<Listed>, String)> {
     let all = snapshot(window)?;
-    let text = text(&all);
+    let (shown, hidden): (Vec<_>, Vec<_>) = all
+        .iter()
+        .partition(|e| !e.is_cached_offscreen().unwrap_or(true));
+    let text = text(shown.into_iter().chain(hidden));
     let elements = all
         .into_iter()
         .filter_map(|element| {
@@ -153,7 +137,7 @@ pub fn observe(window: HWND) -> Outcome<(Vec<Listed>, String)> {
     Ok((elements, text))
 }
 
-fn text(elements: &[UIElement]) -> String {
+fn text<'a>(elements: impl IntoIterator<Item = &'a UIElement>) -> String {
     let mut text = String::new();
     let mut last = String::new();
     for element in elements {

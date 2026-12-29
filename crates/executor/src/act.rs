@@ -7,7 +7,8 @@ use ishara_domain::policy::{Window, is_blocked_program};
 use ishara_domain::router::rank;
 use ishara_domain::wire::Response;
 use uiautomation::UIElement;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
 use crate::win::Outcome;
 use crate::{apps, cursor, input, screen, ui, win};
@@ -16,7 +17,8 @@ const WAIT: Duration = Duration::from_secs(8);
 const POLL: Duration = Duration::from_millis(150);
 const SETTLE: Duration = Duration::from_millis(1200);
 const PAGE_TEXT: usize = 3500;
-const SEARCH_PAGE: &str = "https://www.google.com/";
+const LOAD: Duration = Duration::from_millis(900);
+const SEARCH_PAGE: &str = "https://www.google.com/search";
 const GAMES: &[&str] = &[
     "VALORANT.exe",
     "VALORANT-Win64-Shipping.exe",
@@ -44,6 +46,7 @@ fn no_game() -> Outcome<()> {
 
 thread_local! {
     static SEEN: RefCell<Vec<(String, UIElement)>> = const { RefCell::new(Vec::new()) };
+    static TAB: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 fn refocus(expected: &Window) {
@@ -64,6 +67,7 @@ fn front(approved: Option<&Window>) -> Outcome<(HWND, Window)> {
     no_game()?;
     let expected = approved.ok_or("I do not know which window you meant")?;
     if win::describe(win::foreground()).process != expected.process {
+        input::wait_until_idle();
         refocus(expected);
     }
     let handle = win::foreground();
@@ -109,12 +113,7 @@ fn bring(wanted: impl Fn(&Window) -> bool) -> Option<HWND> {
     })
 }
 
-fn stepped(
-    handle: HWND,
-    label: impl Into<String>,
-    expect: Option<String>,
-    more: bool,
-) -> Outcome<Response> {
+fn stepped(handle: HWND, label: impl Into<String>, expect: Option<String>) -> Outcome<Response> {
     thread::sleep(SETTLE);
     let window = win::describe(handle);
     let (handle, window) = front(Some(&window))?;
@@ -123,7 +122,6 @@ fn stepped(
         expect,
         window,
         image: screen::capture(handle)?,
-        more,
     })
 }
 
@@ -171,49 +169,34 @@ fn point_at(element: &UIElement, watch: &input::Watch) -> Outcome<()> {
     )
 }
 
-fn open_page(url: &str, title: &str) -> Outcome<HWND> {
+fn visit(url: &str, title: &str) -> Outcome<HWND> {
     no_game()?;
     let browser = win::default_browser()?;
-    win::shell_open(url)?;
-    let title = title.to_lowercase();
-    bring(|w| w.process.eq_ignore_ascii_case(&browser) && w.title.to_lowercase().contains(&title))
-        .ok_or_else(|| format!("I opened the page, but {browser} did not come to the front"))
-}
-
-fn search_box(handle: HWND) -> Outcome<UIElement> {
-    wait(|| ui::search_box(handle))
-        .ok_or_else(|| "I could not find the search box on the page".to_owned())
-}
-
-fn search(query: &str, window: Option<&Window>, stage: usize) -> Outcome<Response> {
-    let watch = input::Watch::start()?;
-    match stage {
-        0 => {
-            let handle = open_page(SEARCH_PAGE, "Google")?;
-            point_at(&search_box(handle)?, &watch)?;
-            let expect = "A web browser shows the Google page with a search box.";
-            stepped(handle, "Opened Google", Some(expect.to_owned()), true)
+    let ours = |w: &Window| w.process.eq_ignore_ascii_case(&browser);
+    let mine = TAB.with_borrow(String::clone);
+    let tab = win::windows_with_titles().into_iter().find(|(handle, _)| {
+        let window = win::describe(*handle);
+        !mine.is_empty() && ours(&window) && window.title == mine
+    });
+    match tab {
+        Some((handle, _)) => {
+            input::wait_until_idle();
+            input::claim_input()?;
+            win::focus(handle)?;
+            thread::sleep(POLL);
+            front(Some(&win::describe(handle)))?;
+            input::visit(url)?;
         }
-        1 => {
-            let (handle, _) = front(window)?;
-            let field = search_box(handle)?;
-            point_at(&field, &watch)?;
-            field.set_focus().map_err(win::fail)?;
-            front(window)?;
-            input::press(Key::SelectAll)?;
-            input::type_text(query, &watch)?;
-            let expect = format!("A search box contains the text “{query}”.");
-            stepped(handle, "Typed the search", Some(expect), true)
-        }
-        _ => {
-            let (handle, _) = front(window)?;
-            watch.check()?;
-            input::press(Key::Enter)?;
-            thread::sleep(SETTLE);
-            let expect = format!("Search results for “{query}” are shown.");
-            stepped(handle, "Searched", Some(expect), false)
-        }
+        None => win::shell_open(url)?,
     }
+    let title = title.to_lowercase();
+    thread::sleep(POLL);
+    let handle =
+        bring(|w| ours(w) && w.title != mine && w.title.to_lowercase().contains(&title))
+            .ok_or_else(|| format!("I opened the page, but {browser} did not come to the front"))?;
+    thread::sleep(LOAD);
+    TAB.set(win::describe(handle).title);
+    Ok(handle)
 }
 
 fn open_app(name: &str) -> Outcome<Response> {
@@ -250,7 +233,7 @@ fn open_app(name: &str) -> Outcome<Response> {
     .or_else(|| bring(|w| w.title.to_lowercase().contains(&wanted)))
     .ok_or_else(|| format!("I started {name}, but its window did not appear"))?;
     let expect = format!("The program {name} is open.");
-    stepped(handle, format!("Opened {name}"), Some(expect), false)
+    stepped(handle, format!("Opened {name}"), Some(expect))
 }
 
 fn focus(title: &str) -> Outcome<Response> {
@@ -293,6 +276,17 @@ fn url(base: &str, parameters: &[(&str, &str)]) -> String {
     format!("{base}?{}", query.join("&"))
 }
 
+fn scroll(handle: HWND, watch: &input::Watch) -> Outcome<Response> {
+    let mut area = RECT::default();
+    // SAFETY: `area` is a valid RECT that outlives the call.
+    unsafe { GetWindowRect(handle, &mut area) }.map_err(win::fail)?;
+    let centre = ((area.left + area.right) / 2, (area.top + area.bottom) / 2);
+    cursor::glide(centre.0, centre.1, watch)?;
+    input::scroll_down(handle, centre)?;
+    thread::sleep(POLL);
+    Ok(done("Scrolled down"))
+}
+
 fn control(action: &Action, approved: Option<&Window>) -> Outcome<Response> {
     let (handle, current) = front(approved)?;
     if *action == (Action::ReadWindow {}) {
@@ -303,17 +297,25 @@ fn control(action: &Action, approved: Option<&Window>) -> Outcome<Response> {
     let watch = input::Watch::start()?;
     match action {
         Action::TypeText { text } => {
-            if let Some(field) = ui::focused() {
-                point_at(&field, &watch)?;
+            let field = ui::focused();
+            if let Some(field) = &field {
+                point_at(field, &watch)?;
             }
             front(approved)?;
-            input::type_text(text, &watch)?;
+            input::type_text(text, &watch, || {
+                front(approved)?;
+                field
+                    .as_ref()
+                    .map_or(Ok(()), |f| f.set_focus().map_err(win::fail))
+            })?;
             let start: String = text.chars().take(60).collect();
             let expect = format!("The text “{start}” appears in the window.");
-            stepped(handle, "Typed it", Some(expect), false)
+            stepped(handle, "Typed it", Some(expect))
         }
+        Action::PressKey { key: Key::PageDown } => scroll(handle, &watch),
         Action::PressKey { key } => {
             watch.check()?;
+            front(approved)?;
             input::press(*key)?;
             Ok(done(action.summary()))
         }
@@ -328,7 +330,7 @@ fn control(action: &Action, approved: Option<&Window>) -> Outcome<Response> {
                 }
                 _ => {
                     let expect = "The email has been sent and the draft is closed.";
-                    stepped(handle, "Sent", Some(expect.to_owned()), false)
+                    stepped(handle, "Sent", Some(expect.to_owned()))
                 }
             }
         }
@@ -361,6 +363,8 @@ fn click(
     point_at(&element, watch)?;
     let before = screen::capture(handle)?;
     watch.check()?;
+    front(Some(&win::describe(handle)))?;
+    let ours = TAB.with_borrow(|tab| *tab == win::describe(handle).title);
     ui::activate(&element)?;
     thread::sleep(SETTLE);
     let label = if ui::is_field(&element) || screen::capture(handle)? != before {
@@ -368,28 +372,32 @@ fn click(
     } else {
         format!("Clicked {name}, but nothing visibly changed")
     };
-    stepped(handle, label, None, false)
+    if ours {
+        TAB.set(win::describe(handle).title);
+    }
+    stepped(handle, label, None)
 }
 
-fn page(address: &str, label: String, expect: &str) -> Outcome<Response> {
-    let handle = open_page(address, "")?;
-    stepped(handle, label, Some(expect.to_owned()), false)
+fn page(address: &str, title: &str, label: String, expect: Option<&str>) -> Outcome<Response> {
+    let handle = visit(address, title)?;
+    stepped(handle, label, expect.map(str::to_owned))
 }
 
-pub fn run(
-    action: &Action,
-    window: Option<&Window>,
-    folder: Option<&str>,
-    stage: usize,
-) -> Outcome<Response> {
+pub fn run(action: &Action, window: Option<&Window>, folder: Option<&str>) -> Outcome<Response> {
     match action {
         Action::OpenApp { name } => open_app(name),
         Action::OpenUrl { url } => page(
             url,
+            "",
             format!("Opened {url}"),
-            "A web browser shows a loaded page, not a blank tab or an error.",
+            Some("A web browser shows a loaded page, not a blank tab or an error."),
         ),
-        Action::WebSearch { query } => search(query, window, stage),
+        Action::WebSearch { query } => page(
+            &url(SEARCH_PAGE, &[("q", query)]),
+            query,
+            format!("Searched for {query}"),
+            None,
+        ),
         Action::DraftEmail { to, subject, body } => page(
             &url(
                 "https://mail.google.com/mail/",
@@ -401,8 +409,9 @@ pub fn run(
                     ("body", body),
                 ],
             ),
+            "",
             "Opened the draft. Say “send it” when you are ready".to_owned(),
-            "A Gmail window shows an email draft being written.",
+            Some("A Gmail window shows an email draft being written."),
         ),
         Action::FocusWindow { title } => focus(title),
         Action::CodingTask { prompt } => crate::coding::hand_off(prompt, folder).map(done),
@@ -432,7 +441,7 @@ mod tests {
         let action = Action::TypeText {
             text: "x".to_owned(),
         };
-        let reason = run(&action, Some(&approved), None, 0).unwrap_err();
+        let reason = run(&action, Some(&approved), None).unwrap_err();
         assert!(reason.contains("so I did not act"), "{reason}");
     }
 }

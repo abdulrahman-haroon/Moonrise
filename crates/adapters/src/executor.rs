@@ -11,7 +11,7 @@ use tokio::sync::oneshot;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const STOPPED_BY_KEY: i32 = 3;
-const TIMEOUT: Duration = Duration::from_secs(30);
+const TIMEOUT: Duration = Duration::from_secs(60);
 
 struct Running {
     input: ChildStdin,

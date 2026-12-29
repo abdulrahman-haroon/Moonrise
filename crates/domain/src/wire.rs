@@ -20,7 +20,6 @@ pub enum Request {
         action: Action,
         window: Option<Window>,
         folder: Option<String>,
-        stage: usize,
     },
 }
 
@@ -54,6 +53,5 @@ pub enum Response {
         expect: Option<String>,
         window: Window,
         image: String,
-        more: bool,
     },
 }

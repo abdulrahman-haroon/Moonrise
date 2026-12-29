@@ -65,11 +65,10 @@ fn handle(request: Request) -> Response {
             action,
             window,
             folder,
-            stage,
         } => action
             .validate()
             .map_err(|e| e.to_string())
-            .and_then(|()| act::run(&action, window.as_ref(), folder.as_deref(), stage))
+            .and_then(|()| act::run(&action, window.as_ref(), folder.as_deref()))
             .unwrap_or_else(|reason| Response::Failed { reason }),
     }
 }
@@ -107,7 +106,6 @@ mod tests {
             },
             window: None,
             folder: None,
-            stage: 0,
         });
         assert!(matches!(response, Response::Failed { .. }));
     }
@@ -120,7 +118,6 @@ mod tests {
             },
             window: None,
             folder: None,
-            stage: 0,
         });
         assert!(matches!(response, Response::Failed { .. }));
     }

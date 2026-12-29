@@ -1,28 +1,33 @@
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ishara_domain::action::Key;
-use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
-    KEYEVENTF_UNICODE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE,
-    VK_LEFT, VK_MENU, VK_NEXT, VK_RETURN, VK_TAB,
+    GetLastInputInfo, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, LASTINPUTINFO, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput,
+    VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LEFT, VK_MENU, VK_NEXT, VK_RETURN, VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLMHF_INJECTED, MSG,
-    MSLLHOOKSTRUCT, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetWindowsHookExW,
-    UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_MOUSEMOVE, WM_QUIT,
-    WM_SYSKEYDOWN,
+    MSLLHOOKSTRUCT, PM_NOREMOVE, PeekMessageW, PostMessageW, PostThreadMessageW, SetWindowsHookExW,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_QUIT, WM_SYSKEYDOWN,
 };
 
-use crate::win::Outcome;
+use crate::win::{Outcome, fail};
 
-const TAKEOVER: &str = "You used the keyboard or mouse, so I paused";
+const TAKEOVER: &str = "You kept using the keyboard or mouse, so I paused";
 const MOVE_THRESHOLD: i32 = 80;
-const TYPING: Duration = Duration::from_millis(65);
+const TYPING: Duration = Duration::from_millis(22);
+const IDLE: Duration = Duration::from_millis(700);
+const GIVE_UP: Duration = Duration::from_secs(30);
+const WHEEL: [i32; 8] = [-60, -120, -180, -240, -240, -180, -120, -60];
+const FRAME: Duration = Duration::from_millis(16);
 const MAX_TYPING: Duration = Duration::from_secs(15);
 
 static USER_ACTED: AtomicBool = AtomicBool::new(false);
@@ -101,11 +106,20 @@ impl Watch {
         }
     }
 
-    pub fn check(&self) -> Outcome<()> {
-        if USER_ACTED.load(Ordering::SeqCst) {
-            Err(TAKEOVER.to_owned())
-        } else {
-            Ok(())
+    pub fn check(&self) -> Outcome<bool> {
+        if !USER_ACTED.swap(false, Ordering::SeqCst) {
+            return Ok(false);
+        }
+        let started = Instant::now();
+        loop {
+            START_X.store(i32::MIN, Ordering::SeqCst);
+            thread::sleep(IDLE);
+            if !USER_ACTED.swap(false, Ordering::SeqCst) {
+                return Ok(true);
+            }
+            if started.elapsed() > GIVE_UP {
+                return Err(TAKEOVER.to_owned());
+            }
         }
     }
 }
@@ -183,22 +197,77 @@ fn pace(characters: usize) -> Duration {
     TYPING.min(MAX_TYPING / u32::try_from(characters.max(1)).unwrap_or(u32::MAX))
 }
 
-pub fn type_text(text: &str, watch: &Watch) -> Outcome<()> {
+fn units(text: &str) -> Vec<INPUT> {
+    text.encode_utf16()
+        .flat_map(|unit| {
+            [
+                event(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE),
+                event(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP),
+            ]
+        })
+        .collect()
+}
+
+pub fn type_text(text: &str, watch: &Watch, resume: impl Fn() -> Outcome<()>) -> Outcome<()> {
     let pause = pace(text.chars().count());
     for character in text.chars() {
         thread::sleep(pause);
-        watch.check()?;
+        if watch.check()? {
+            resume()?;
+        }
         if character == '\n' {
             send(&chord(&[VK_RETURN]))?;
-            continue;
+        } else {
+            send(&units(character.encode_utf8(&mut [0; 4])))?;
         }
-        let mut units = [0u16; 2];
-        for unit in character.encode_utf16(&mut units) {
-            send(&[
-                event(VIRTUAL_KEY(0), *unit, KEYEVENTF_UNICODE),
-                event(VIRTUAL_KEY(0), *unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP),
-            ])?;
+    }
+    Ok(())
+}
+
+pub fn visit(address: &str) -> Outcome<()> {
+    send(&chord(&[VK_CONTROL, VIRTUAL_KEY(u16::from(b'L'))]))?;
+    thread::sleep(FRAME);
+    send(&units(address))?;
+    thread::sleep(FRAME);
+    send(&chord(&[VK_RETURN]))
+}
+
+pub fn wait_until_idle() {
+    let mut last = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    let started = Instant::now();
+    while started.elapsed() < GIVE_UP {
+        // SAFETY: `last` is a valid LASTINPUTINFO with its size set; GetTickCount takes nothing.
+        let quiet = unsafe {
+            if !GetLastInputInfo(&mut last).as_bool() {
+                return;
+            }
+            GetTickCount().wrapping_sub(last.dwTime)
+        };
+        if u128::from(quiet) >= IDLE.as_millis() {
+            return;
         }
+        thread::sleep(FRAME);
+    }
+}
+
+pub fn scroll_down(window: HWND, (x, y): (i32, i32)) -> Outcome<()> {
+    let at = ((y as u16 as usize) << 16) | (x as u16 as usize);
+    for delta in WHEEL {
+        let turn = (delta as u16 as usize) << 16;
+        // SAFETY: posts a wheel message carrying only integers to a window handle.
+        unsafe {
+            PostMessageW(
+                Some(window),
+                WM_MOUSEWHEEL,
+                WPARAM(turn),
+                LPARAM(at as isize),
+            )
+        }
+        .map_err(fail)?;
+        thread::sleep(FRAME);
     }
     Ok(())
 }
@@ -225,8 +294,11 @@ mod tests {
     }
 
     #[test]
-    fn the_watch_starts_and_stops() {
+    fn user_input_pauses_the_watch_and_then_it_resumes() {
         let watch = Watch::start().unwrap();
-        drop(watch);
+        USER_ACTED.store(true, Ordering::SeqCst);
+        let started = Instant::now();
+        assert_eq!(watch.check(), Ok(true));
+        assert!(started.elapsed() >= IDLE);
     }
 }

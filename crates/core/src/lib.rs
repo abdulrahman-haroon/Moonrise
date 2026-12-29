@@ -24,7 +24,7 @@ const MAX_TURNS: usize = 20;
 const MAX_FAILURES: usize = 3;
 const MAX_HISTORY: usize = 12;
 const MAX_ACTIONS_PER_MINUTE: usize = 30;
-const MAX_STAGES: usize = 6;
+const BUBBLE_TEXT: usize = 150;
 const LOOKS: usize = 3;
 
 struct Job {
@@ -86,6 +86,7 @@ fn needs_window(action: &Action) -> bool {
 fn words(view: &View) -> Option<String> {
     match view.state {
         Orb::Listening | Orb::Idle | Orb::Muted => None,
+        Orb::Replying if view.line.len() > BUBBLE_TEXT => None,
         Orb::Confirm => Some("Shall I go ahead?".to_owned()),
         Orb::Executing => view
             .steps
@@ -318,12 +319,12 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
     }
 
     async fn think(&mut self, job: &mut Job) -> bool {
-        if job.turns == MAX_TURNS {
-            self.fail(&job.goal, None, "That took too many steps, so I stopped");
-            return false;
-        }
         job.turns += 1;
         let screen = self.observe(job).await;
+        if job.turns > MAX_TURNS {
+            self.wrap_up(job, &screen).await;
+            return false;
+        }
         self.show(View::new(Orb::Thinking, "Thinking").note(&job.goal).local());
         self.speak().await;
         let recent = job.history.len().saturating_sub(MAX_HISTORY);
@@ -334,7 +335,11 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         {
             Ok(actions) => actions,
             Err(reason) => {
-                self.fail(&job.goal, None, &reason);
+                if job.turns > 1 {
+                    self.wrap_up(job, &screen).await;
+                } else {
+                    self.fail(&job.goal, None, &reason);
+                }
                 return false;
             }
         };
@@ -381,10 +386,18 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 .count()
         };
         if summaries.iter().any(|s| repeats(s) >= MAX_FAILURES) {
-            self.fail(&job.goal, None, "I kept repeating a step, so I stopped");
+            self.wrap_up(job, &screen).await;
             return false;
         }
         true
+    }
+
+    async fn wrap_up(&mut self, job: &Job, screen: &str) {
+        let content = format!("{}\n{screen}", job.history.join("\n"));
+        match self.planner.read(&job.goal, &content).await.as_deref() {
+            Ok([Action::Reply { text }]) => self.answer(job, text),
+            _ => self.fail(&job.goal, None, "I could not finish that"),
+        }
     }
 
     fn answer(&mut self, job: &Job, text: &str) {
@@ -495,38 +508,30 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         mut window: Option<Window>,
         job: &Job,
     ) -> Result<Response, String> {
-        for stage in 0..MAX_STAGES {
-            let request = Request::Run {
-                action: action.clone(),
-                window: window.clone(),
-                folder: self.settings.folder.clone(),
-                stage,
-            };
-            let response = self.executor.send(request).await?;
-            let Response::Stepped {
-                label,
-                expect,
-                window: left,
-                image,
-                more,
-            } = response
-            else {
-                return Ok(response);
-            };
-            self.show(View::working(&job.steps, job.at, action.leaves_pc()).note(&label));
-            let image = match expect {
-                Some(expect) => self.verify(&label, &expect, &left, image).await?,
-                None => image,
-            };
-            if !more {
-                return Ok(match action {
-                    Action::WebSearch { .. } if !job.agent => Response::Shot { image },
-                    _ => Response::Done { summary: label },
-                });
-            }
-            window = Some(left);
-        }
-        Err("That took too many steps, so I stopped".to_owned())
+        let request = Request::Run {
+            action: action.clone(),
+            window: window.take(),
+            folder: self.settings.folder.clone(),
+        };
+        let response = self.executor.send(request).await?;
+        let Response::Stepped {
+            label,
+            expect,
+            window: left,
+            image,
+        } = response
+        else {
+            return Ok(response);
+        };
+        self.show(View::working(&job.steps, job.at, action.leaves_pc()).note(&label));
+        let image = match expect.filter(|_| !job.agent) {
+            Some(expect) => self.verify(&label, &expect, &left, image).await?,
+            None => image,
+        };
+        Ok(match action {
+            Action::WebSearch { .. } if !job.agent => Response::Shot { image },
+            _ => Response::Done { summary: label },
+        })
     }
 
     async fn verify(

@@ -23,13 +23,12 @@ struct FakePlanner(Shared, Vec<Result<Vec<Action>, String>>);
 struct FakeExecutor(Shared, &'static str, Vec<Response>);
 struct FakeAudit(Shared);
 
-fn stepped(more: bool) -> Response {
+fn stepped() -> Response {
     Response::Stepped {
         label: "Typing".to_owned(),
         expect: Some("typed".to_owned()),
         window: Window::default(),
         image: "shot".to_owned(),
-        more,
     }
 }
 
@@ -297,30 +296,40 @@ async fn an_answer_to_an_earlier_question_is_ignored() {
 }
 
 #[tokio::test]
-async fn a_search_checks_every_stage_and_reads_the_answer() {
+async fn a_search_runs_once_and_reads_the_answer() {
     let search = Action::WebSearch {
         query: "brl to eur".to_owned(),
     };
-    let (mut engine, world) = engine(vec![], vec![stepped(true), stepped(false)]);
+    let (mut engine, world) = engine(vec![], vec![stepped()]);
     say(&mut engine, "search for brl to eur").await;
-    assert_eq!(world.lock().unwrap().ran, [search.clone(), search]);
+    assert_eq!(world.lock().unwrap().ran, [search]);
     assert_eq!(last(&world).line, "read shot");
 }
 
 #[tokio::test]
-async fn a_stage_that_cannot_be_confirmed_stops_the_job() {
+async fn a_step_that_cannot_be_confirmed_stops_the_job() {
     let failed = Response::Stepped {
         label: "Typing".to_owned(),
         expect: Some("typed".to_owned()),
         window: Window::default(),
         image: "blank".to_owned(),
-        more: true,
     };
     let (mut engine, world) = engine(vec![], vec![failed]);
     say(&mut engine, "open A").await;
     assert_eq!(world.lock().unwrap().ran, [open("A")]);
     assert_eq!(last(&world).state, Orb::Error);
     assert!(last(&world).line.contains("an empty page"));
+}
+
+#[tokio::test]
+async fn a_repeating_agent_still_answers() {
+    let again = || Ok(vec![open("A")]);
+    let answer = Ok(vec![Action::Reply {
+        text: "Here is what I found".to_owned(),
+    }]);
+    let (mut engine, world) = engine(vec![again(), again(), again(), again(), answer], vec![]);
+    say(&mut engine, "compare the two and tell me").await;
+    assert_eq!(last(&world).line, "Here is what I found");
 }
 
 #[tokio::test]
