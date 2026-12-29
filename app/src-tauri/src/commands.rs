@@ -8,6 +8,7 @@ use ishara_adapters::store::{Config, Logged, Store};
 use ishara_core::View;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, State, Window};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
@@ -41,6 +42,7 @@ impl App {
     fn apply(&self, app: &AppHandle, config: Config) -> Result<(), String> {
         self.store()?.save(&config).map_err(|e| e.to_string())?;
         self.voice.use_model(config.speech_model.clone());
+        autostart(app, config.autostart)?;
         app.emit("config", &config).map_err(|e| e.to_string())?;
         self.engine.send(Command::Configure(Box::new(config)));
         Ok(())
@@ -61,6 +63,21 @@ pub struct Initial {
     view: View,
     config: Config,
     muted: bool,
+}
+
+pub fn autostart(app: &AppHandle, on: bool) -> Result<(), String> {
+    if cfg!(debug_assertions) {
+        return Ok(());
+    }
+    let launch = app.autolaunch();
+    let failed = |e: tauri_plugin_autostart::Error| e.to_string();
+    if on {
+        launch.enable().map_err(failed)
+    } else if launch.is_enabled().map_err(failed)? {
+        launch.disable().map_err(failed)
+    } else {
+        Ok(())
+    }
 }
 
 #[tauri::command]
@@ -133,6 +150,7 @@ pub struct Change {
     speech_model: String,
     read_aloud: bool,
     reduce_motion: bool,
+    autostart: bool,
 }
 
 #[tauri::command]
@@ -147,6 +165,7 @@ pub fn save(app: AppHandle, state: State<'_, App>, change: Change) -> Result<(),
     config.speech_model = change.speech_model;
     config.read_aloud = change.read_aloud;
     config.reduce_motion = change.reduce_motion;
+    config.autostart = change.autostart;
     state.apply(&app, config)
 }
 

@@ -16,6 +16,7 @@ pub struct Config {
     pub speech_model: String,
     pub read_aloud: bool,
     pub reduce_motion: bool,
+    pub autostart: bool,
 }
 
 impl Default for Config {
@@ -27,6 +28,7 @@ impl Default for Config {
             speech_model: "ggml-base.en.bin".to_owned(),
             read_aloud: false,
             reduce_motion: false,
+            autostart: true,
         }
     }
 }

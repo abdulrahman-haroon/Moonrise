@@ -66,6 +66,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let database = local.join("ishara.db");
     let store = Store::open(&database)?;
     let config = store.config()?;
+    if let Err(error) = commands::autostart(app.handle(), config.autostart) {
+        eprintln!("could not set start with Windows: {error}");
+    }
     let executor = std::env::current_exe()?.with_file_name("ishara-executor.exe");
     let handle = app.handle().clone();
     let engine = engine::start(
@@ -111,6 +114,7 @@ fn main() -> Result<(), tauri::Error> {
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             commands::initial,

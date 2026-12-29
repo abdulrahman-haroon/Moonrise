@@ -252,6 +252,21 @@
               />
             </label>
           </li>
+          <li>
+            <label class="between">
+              <span
+                ><b>Start with Windows</b><br /><span class="muted"
+                  >Ishara is ready as soon as you sign in.</span
+                ></span
+              >
+              <input
+                #box
+                type="checkbox"
+                [checked]="config()?.autostart"
+                (change)="update({ autostart: box.checked })"
+              />
+            </label>
+          </li>
           <li class="between">
             <span
               ><b>Coding folder</b><br /><span class="muted"

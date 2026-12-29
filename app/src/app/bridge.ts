@@ -33,6 +33,7 @@ export interface Config {
   speech_model: string;
   read_aloud: boolean;
   reduce_motion: boolean;
+  autostart: boolean;
 }
 
 export interface Model {

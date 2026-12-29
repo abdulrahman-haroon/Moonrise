@@ -82,6 +82,7 @@ export class Panel {
           speech_model: next.speech_model,
           read_aloud: next.read_aloud,
           reduce_motion: next.reduce_motion,
+          autostart: next.autostart,
         },
       });
       this.config.set(next);

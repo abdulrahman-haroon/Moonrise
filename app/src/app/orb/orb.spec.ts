@@ -11,6 +11,7 @@ const config: Config = {
   speech_model: 's',
   read_aloud: false,
   reduce_motion: false,
+  autostart: true,
 };
 
 describe('Orb', () => {
