@@ -31,6 +31,6 @@ pwsh -File scripts/installer.ps1
 
 The installer is written to `target\release\bundle\nsis`. It is not code-signed, so Windows SmartScreen will warn about it.
 
-## Documents
+## More
 
-[Architecture](docs/ARCHITECTURE.md), [threat model](docs/THREAT_MODEL.md), [benchmarks](docs/BENCHMARK.md), [user testing](docs/USER_TESTING.md), [security policy](SECURITY.md). Licensed under [Apache-2.0](LICENSE).
+[Security policy](SECURITY.md). Licensed under [Apache-2.0](LICENSE).
