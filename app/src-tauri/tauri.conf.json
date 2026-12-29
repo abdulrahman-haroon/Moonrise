@@ -23,6 +23,7 @@
         "skipTaskbar": true,
         "resizable": false,
         "visible": false,
+        "contentProtected": true,
         "focus": false,
         "focusable": false
       },
