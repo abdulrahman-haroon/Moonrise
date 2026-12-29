@@ -34,6 +34,9 @@ export interface Config {
   read_aloud: boolean;
   reduce_motion: boolean;
   autostart: boolean;
+  nickname: string;
+  wake: boolean;
+  preferences: string[];
 }
 
 export interface Model {
@@ -75,6 +78,7 @@ export interface Events {
   view: View;
   mic: { active: boolean; level: number };
   muted: boolean;
+  attending: boolean;
   config: Config;
   page: string;
   pull: { model: string; status: string; percent: number | null };

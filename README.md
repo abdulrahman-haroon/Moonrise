@@ -15,7 +15,7 @@ A voice-first desktop agent for Windows that runs its language and speech models
 | Hold Ctrl+Alt+Period | Listen. Release to send. |
 | Ctrl+Alt+Esc | Stop everything at once |
 
-If you move the mouse or type, Ishara waits until you stop and then carries on. The tray icon opens models, permissions, activity, settings and a setup check.
+Say "your name is Nova" (any name) to also wake it by voice, "remember that ..." to save a preference, and "forget ..." to remove one. If you move the mouse or type, Ishara waits until you stop and then carries on. The tray icon opens models, permissions, activity, settings and a setup check.
 
 Ishara opens apps and websites, searches Google and reads back the answer, drafts Gmail messages, types and clicks in allowed apps, and hands coding tasks to Claude Code. Anything irreversible or outbound shows a preview and waits for your yes.
 

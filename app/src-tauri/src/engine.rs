@@ -5,8 +5,11 @@ use ishara_adapters::ollama::Ollama;
 use ishara_adapters::store::{Config, Store};
 use ishara_core::{Engine, Settings, View};
 use ishara_domain::policy::Consent;
-use tauri::{AppHandle, Emitter};
+use ishara_domain::router::memory;
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{Notify, mpsc};
+
+use crate::commands::App;
 
 pub enum Command {
     Listen,
@@ -53,7 +56,13 @@ type Running = Engine<Ollama, ExecutorProcess, Store>;
 async fn run(engine: &mut Running, command: Command, app: &AppHandle) {
     match command {
         Command::Listen => engine.listen(),
-        Command::Heard { text, seen } => engine.heard(&text, seen).await,
+        Command::Heard { text, seen } => match memory(&text) {
+            Some(said) => {
+                let reply = app.state::<App>().recollect(app, said);
+                engine.tell(&reply.unwrap_or_else(|reason| reason)).await;
+            }
+            None => engine.heard(&text, seen).await,
+        },
         Command::Failed(reason) => {
             let _ = app.emit("view", View::new(ishara_core::Orb::Error, &reason));
         }
@@ -62,6 +71,7 @@ async fn run(engine: &mut Running, command: Command, app: &AppHandle) {
         Command::Cancel => engine.cancel(),
         Command::Configure(config) => {
             engine.planner_mut().model = config.planner_model.clone();
+            engine.planner_mut().preferences = config.preferences.clone();
             engine.settings = settings(&config);
         }
     }
@@ -81,7 +91,8 @@ pub fn start(
         stop: stop.clone(),
         shown: shown.clone(),
     };
-    let planner = Ollama::new(config.planner_model.clone())?;
+    let mut planner = Ollama::new(config.planner_model.clone())?;
+    planner.preferences = config.preferences.clone();
     let stop_key = stop.clone();
     tauri::async_runtime::spawn(async move {
         let mut executor = ExecutorProcess::new(executor_path, move || stop_key.notify_one());

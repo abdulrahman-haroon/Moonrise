@@ -3,6 +3,8 @@
 </div>
 @if (state() === 'muted') {
   <p class="tag">Muted</p>
+} @else if (attending()) {
+  <p class="tag">Listening</p>
 } @else if (!card() && view().leaves_pc) {
   <p class="tag">Leaves this PC</p>
 }

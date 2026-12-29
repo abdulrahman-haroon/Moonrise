@@ -23,6 +23,10 @@ const FILLERS: &[&str] = &[
     "ishara",
     "can you",
     "could you",
+    "can i",
+    "can we",
+    "oh",
+    "hey",
     "would you",
     "i want you to",
     "um",
@@ -118,7 +122,116 @@ fn number(word: &str) -> Option<usize> {
         .or_else(|| word.parse().ok().filter(|n| (1..=9).contains(n)))
 }
 
+const SITES: &[(&str, &str)] = &[
+    ("skyscanner", "skyscanner.net"),
+    ("google flights", "google.com/travel/flights"),
+    ("kayak", "kayak.com"),
+    ("momondo", "momondo.com"),
+    ("google", "google.com"),
+    ("youtube", "youtube.com"),
+    ("gmail", "mail.google.com"),
+    ("github", "github.com"),
+    ("wikipedia", "wikipedia.org"),
+    ("booking", "booking.com"),
+    ("amazon", "amazon.com"),
+    ("linkedin", "linkedin.com"),
+];
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Memory {
+    Name(String),
+    Remember(String),
+    Forget(String),
+    Recall,
+}
+
+pub fn memory(heard: &str) -> Option<Memory> {
+    let text = clean(heard);
+    let lower = text.to_lowercase();
+    if matches!(
+        lower.as_str(),
+        "what do you remember" | "what do you know about me"
+    ) {
+        return Some(Memory::Recall);
+    }
+    let name = after(
+        &text,
+        &[
+            "your name is",
+            "your name will be",
+            "call yourself",
+            "i'll call you",
+            "i will call you",
+            "i'm going to call you",
+        ],
+    );
+    if let Some(name) = name {
+        let name = name.trim_matches(|c: char| !c.is_alphanumeric());
+        return (!name.is_empty() && name.split(' ').count() <= 2)
+            .then(|| Memory::Name(name.to_owned()));
+    }
+    if let Some(fact) = after(&text, &["remember that", "remember"]) {
+        return Some(Memory::Remember(fact.to_owned()));
+    }
+    after(&text, &["forget that", "forget about", "forget"])
+        .filter(|f| !matches!(f.to_lowercase().as_str(), "it" | "that" | "about it"))
+        .map(|f| Memory::Forget(f.to_owned()))
+}
+
+fn close(heard: &str, name: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (heard.chars().collect(), name.chars().collect());
+    if a == b {
+        return true;
+    }
+    if b.len() < 4 || a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let end = a[start..]
+        .iter()
+        .rev()
+        .zip(b[start..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    a.len().max(b.len()) - start - end <= 1
+}
+
+pub fn wake(heard: &str, name: &str) -> Option<String> {
+    let name: Vec<String> = name.split_whitespace().map(str::to_lowercase).collect();
+    let words: Vec<&str> = heard.split_whitespace().collect();
+    let bare = |w: &str| {
+        w.trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase()
+    };
+    let skip = words
+        .first()
+        .is_some_and(|w| matches!(bare(w).as_str(), "hey" | "hi" | "ok" | "okay"));
+    let rest = &words[usize::from(skip)..];
+    if name.is_empty() || rest.len() < name.len() {
+        return None;
+    }
+    let called = close(
+        &rest[..name.len()]
+            .iter()
+            .map(|w| bare(w))
+            .collect::<Vec<_>>()
+            .join(" "),
+        &name.join(" "),
+    );
+    called.then(|| rest[name.len()..].join(" "))
+}
+
 fn address(target: &str) -> Option<String> {
+    let letters = |s: &str| {
+        s.to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+    };
+    let said = letters(target);
+    if let Some((_, site)) = SITES.iter().find(|(name, _)| letters(name) == said) {
+        return Some(format!("https://{site}"));
+    }
     let joined = target.replace(" dot ", ".");
     if joined.starts_with("http://") || joined.starts_with("https://") {
         return (!joined.contains(' ')).then_some(joined);
@@ -295,6 +408,58 @@ mod tests {
                 text: "Hello and open the door".to_owned()
             }
         );
+    }
+
+    #[test]
+    fn known_sites_open_as_pages() {
+        assert_eq!(
+            route("Can I open Skyscanner?"),
+            action_route("https://skyscanner.net")
+        );
+        assert_eq!(
+            route("open Sky's Canner."),
+            action_route("https://skyscanner.net")
+        );
+    }
+
+    fn action_route(url: &str) -> Route {
+        Route::Action(Action::OpenUrl {
+            url: url.to_owned(),
+        })
+    }
+
+    #[test]
+    fn memory_comes_only_from_plain_commands() {
+        assert_eq!(
+            memory("Your name is Nova."),
+            Some(Memory::Name("Nova".to_owned()))
+        );
+        assert_eq!(
+            memory("remember that I fly from Dublin"),
+            Some(Memory::Remember("I fly from Dublin".to_owned()))
+        );
+        assert_eq!(
+            memory("forget Dublin"),
+            Some(Memory::Forget("Dublin".to_owned()))
+        );
+        assert_eq!(memory("what do you remember?"), Some(Memory::Recall));
+        assert_eq!(memory("open the page about your name is Nova"), None);
+    }
+
+    #[test]
+    fn only_speech_starting_with_the_name_wakes() {
+        assert_eq!(
+            wake("Hey Nova, open Firefox.", "Nova"),
+            Some("open Firefox.".to_owned())
+        );
+        assert_eq!(wake("Nova.", "Nova"), Some(String::new()));
+        assert_eq!(
+            wake("Noba what time is it", "Nova"),
+            Some("what time is it".to_owned())
+        );
+        assert_eq!(wake("I watched a supernova last night", "Nova"), None);
+        assert_eq!(wake("Tell Nova to stop", "Nova"), None);
+        assert_eq!(wake("anything", ""), None);
     }
 
     #[test]

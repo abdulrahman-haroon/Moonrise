@@ -102,6 +102,9 @@ export class Panel {
           read_aloud: next.read_aloud,
           reduce_motion: next.reduce_motion,
           autostart: next.autostart,
+          nickname: next.nickname,
+          wake: next.wake,
+          preferences: next.preferences,
         },
       });
       this.config.set(next);
@@ -113,6 +116,15 @@ export class Panel {
     if (!permissions) return;
     const kept = permissions[list].filter((v) => v !== value);
     void this.update({ permissions: { ...permissions, [list]: on ? [...kept, value] : kept } });
+  }
+
+  protected forgetName(): void {
+    void this.update({ nickname: '', wake: false });
+  }
+
+  protected forget(preference: string): void {
+    const kept = this.config()?.preferences.filter((p) => p !== preference);
+    if (kept) void this.update({ preferences: kept });
   }
 
   protected async pull(name: string): Promise<void> {

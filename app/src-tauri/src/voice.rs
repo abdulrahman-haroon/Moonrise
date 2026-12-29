@@ -1,18 +1,27 @@
-use std::path::PathBuf;
-use std::sync::mpsc;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
+use std::time::{Duration, Instant};
 
-use ishara_adapters::speech::{Recorder, Transcriber};
+use ishara_adapters::speech::{Recorder, Segmenter, Transcriber};
+use ishara_core::{Orb, View};
+use ishara_domain::router::{Control, Route, route, wake};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::engine::{Command, Handle};
+
+const TICK: Duration = Duration::from_millis(100);
+const FOLLOW_UP: Duration = Duration::from_secs(8);
 
 enum Message {
     Press,
     Release,
     Discard,
     Model(String),
+    Wake(Option<String>),
+    Mute(bool),
+    Speaking(bool),
 }
 
 #[derive(Clone, Serialize)]
@@ -46,65 +55,205 @@ impl Voice {
     pub fn use_model(&self, model: String) {
         self.send(Message::Model(model));
     }
+
+    pub fn wake_for(&self, name: Option<String>) {
+        self.send(Message::Wake(name));
+    }
+
+    pub fn mute(&self, muted: bool) {
+        self.send(Message::Mute(muted));
+    }
+
+    pub fn speaking(&self, on: bool) {
+        self.send(Message::Speaking(on));
+    }
 }
 
 fn mic(app: &AppHandle, active: bool, level: f32) {
     let _ = app.emit("mic", Mic { active, level });
 }
 
-pub fn start(app: AppHandle, engine: Handle, folder: PathBuf, mut model: String) -> Voice {
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let mut transcriber: Option<Transcriber> = None;
-        let mut recording: Option<(Recorder, Option<u64>)> = None;
-        for message in receiver {
-            match message {
-                Message::Model(next) => {
-                    if next != model {
-                        model = next;
-                        transcriber = None;
-                    }
-                }
-                Message::Press if recording.is_none() => {
-                    let seen = engine.view().question;
-                    let window = app.clone();
-                    match Recorder::start(move |level| mic(&window, true, level)) {
-                        Ok(recorder) => {
-                            recording = Some((recorder, seen));
-                            engine.send(Command::Listen);
-                            mic(&app, true, 0.0);
-                        }
-                        Err(reason) => engine.send(Command::Failed(reason)),
-                    }
-                }
-                Message::Press => {}
-                Message::Discard => {
-                    recording = None;
-                    mic(&app, false, 0.0);
-                }
-                Message::Release => {
-                    let Some((recorder, seen)) = recording.take() else {
-                        continue;
-                    };
-                    let audio = recorder.finish();
-                    mic(&app, false, 0.0);
-                    if transcriber.is_none() {
-                        transcriber = match Transcriber::load(&folder, &model) {
-                            Ok(loaded) => Some(loaded),
-                            Err(reason) => {
-                                engine.send(Command::Failed(reason));
-                                continue;
-                            }
-                        };
-                    }
-                    if let Some(transcriber) = &transcriber {
-                        match transcriber.transcribe(&audio) {
-                            Ok(text) => engine.send(Command::Heard { text, seen }),
-                            Err(reason) => engine.send(Command::Failed(reason)),
-                        }
-                    }
+struct Listener {
+    app: AppHandle,
+    engine: Handle,
+    folder: PathBuf,
+    model: String,
+    transcriber: Option<Transcriber>,
+    recording: Option<(Recorder, Option<u64>)>,
+    name: Option<String>,
+    ears: Option<(Recorder, Segmenter)>,
+    muted: bool,
+    speaking: bool,
+    attending: Option<Instant>,
+    shown: View,
+}
+
+fn load<'a>(
+    slot: &'a mut Option<Transcriber>,
+    folder: &Path,
+    model: &str,
+) -> Result<&'a Transcriber, String> {
+    let loaded = match slot.take() {
+        Some(loaded) => loaded,
+        None => Transcriber::load(folder, model)?,
+    };
+    Ok(slot.insert(loaded))
+}
+
+impl Listener {
+    fn transcribe(&mut self, audio: &[f32]) -> Result<String, String> {
+        load(&mut self.transcriber, &self.folder, &self.model)?.transcribe(audio)
+    }
+
+    fn attend(&mut self, on: bool) {
+        if on || self.attending.is_some() {
+            let _ = self.app.emit("attending", on);
+        }
+        self.attending = on.then(|| Instant::now() + FOLLOW_UP);
+    }
+
+    fn handle(&mut self, message: Message) {
+        match message {
+            Message::Model(next) => {
+                if next != self.model {
+                    self.model = next;
+                    self.transcriber = None;
                 }
             }
+            Message::Wake(name) => self.name = name,
+            Message::Mute(muted) => self.muted = muted,
+            Message::Speaking(on) => self.speaking = on,
+            Message::Press if self.recording.is_none() => {
+                let seen = self.engine.view().question;
+                let window = self.app.clone();
+                match Recorder::start(move |level| mic(&window, true, level)) {
+                    Ok(recorder) => {
+                        self.attend(false);
+                        self.recording = Some((recorder, seen));
+                        self.engine.send(Command::Listen);
+                        mic(&self.app, true, 0.0);
+                    }
+                    Err(reason) => self.engine.send(Command::Failed(reason)),
+                }
+            }
+            Message::Press => {}
+            Message::Discard => {
+                self.recording = None;
+                mic(&self.app, false, 0.0);
+            }
+            Message::Release => {
+                let Some((recorder, seen)) = self.recording.take() else {
+                    return;
+                };
+                let audio = recorder.finish();
+                mic(&self.app, false, 0.0);
+                match self.transcribe(&audio) {
+                    Ok(text) => self.engine.send(Command::Heard { text, seen }),
+                    Err(reason) => self.engine.send(Command::Failed(reason)),
+                }
+            }
+        }
+    }
+
+    fn overheard(&mut self, audio: &[f32]) {
+        let Some(name) = self.name.clone() else {
+            return;
+        };
+        let text = match self.transcribe(audio) {
+            Ok(text) if !text.is_empty() => text,
+            Ok(_) => return,
+            Err(reason) => return self.engine.send(Command::Failed(reason)),
+        };
+        let busy = matches!(self.engine.view().state, Orb::Thinking | Orb::Executing);
+        let said = match wake(&text, &name) {
+            Some(rest) => rest,
+            None if self.attending.is_some() && !busy => {
+                let answer = matches!(route(&text), Route::Control(_));
+                if !answer && text.split_whitespace().count() < 2 {
+                    return;
+                }
+                text
+            }
+            None => return,
+        };
+        if said.is_empty() {
+            self.attend(true);
+            return;
+        }
+        self.attend(false);
+        if route(&said) == Route::Control(Control::Stop) {
+            self.engine.stop();
+        } else {
+            self.engine.send(Command::Heard {
+                text: said,
+                seen: None,
+            });
+        }
+    }
+
+    fn tick(&mut self) {
+        if self.name.is_none() || self.muted {
+            self.ears = None;
+            self.attend(false);
+        } else if self.ears.is_none() {
+            match Recorder::start(|_| {}) {
+                Ok(recorder) => self.ears = Some((recorder, Segmenter::default())),
+                Err(reason) => {
+                    self.name = None;
+                    self.engine.send(Command::Failed(reason));
+                }
+            }
+        }
+        let deaf = self.recording.is_some() || self.speaking;
+        let mut heard = Vec::new();
+        if let Some((recorder, segmenter)) = &mut self.ears {
+            let audio = recorder.drain();
+            if deaf {
+                segmenter.clear();
+            } else {
+                heard = segmenter.push(&audio);
+            }
+        }
+        for utterance in heard {
+            self.overheard(&utterance);
+        }
+        let view = self.engine.view();
+        if view != self.shown {
+            if self.ears.is_some() && matches!(view.state, Orb::Replying | Orb::Done) {
+                self.attend(true);
+            }
+            self.shown = view;
+        }
+        if self.attending.is_some_and(|until| Instant::now() > until) {
+            self.attend(false);
+        }
+    }
+}
+
+pub fn start(app: AppHandle, engine: Handle, folder: PathBuf, model: String) -> Voice {
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let mut listener = Listener {
+            app,
+            engine,
+            folder,
+            model,
+            transcriber: None,
+            recording: None,
+            name: None,
+            ears: None,
+            muted: false,
+            speaking: false,
+            attending: None,
+            shown: View::default(),
+        };
+        loop {
+            match receiver.recv_timeout(TICK) {
+                Ok(message) => listener.handle(message),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+            listener.tick();
         }
     });
     Voice(sender)

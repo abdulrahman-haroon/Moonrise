@@ -12,6 +12,9 @@ const config: Config = {
   read_aloud: false,
   reduce_motion: false,
   autostart: true,
+  nickname: '',
+  wake: false,
+  preferences: [],
 };
 
 describe('Orb', () => {

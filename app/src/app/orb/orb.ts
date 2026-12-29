@@ -39,6 +39,7 @@ export class Orb {
 
   protected readonly view = signal<View>(IDLE);
   protected readonly muted = signal(false);
+  protected readonly attending = signal(false);
   protected readonly listening = signal(false);
   private readonly readAloud = signal(false);
   private readonly reduceMotion = signal(false);
@@ -48,7 +49,9 @@ export class Orb {
     if (this.muted()) return 'muted';
     return this.listening() ? 'listening' : this.view().state;
   });
-  private readonly active = computed(() => this.state() !== 'idle' && this.state() !== 'muted');
+  private readonly active = computed(
+    () => this.attending() || (this.state() !== 'idle' && this.state() !== 'muted'),
+  );
   protected readonly card = computed(() => {
     const view = this.view();
     switch (this.state()) {
@@ -110,6 +113,7 @@ export class Orb {
       }),
       this.bridge.on('muted', (muted) => this.muted.set(muted)),
       this.bridge.on('config', (config) => this.apply(config)),
+      this.bridge.on('attending', (attending) => this.attending.set(attending)),
     ]);
     destroy.onDestroy(() => listeners.forEach((stop) => stop()));
     const initial = await this.bridge.call<{ view: View; config: Config; muted: boolean }>(
@@ -141,7 +145,10 @@ export class Orb {
     if (!voice || !view.line) return;
     const utterance = new SpeechSynthesisUtterance(view.line);
     utterance.voice = voice;
+    const heard = (on: boolean) => void this.bridge.call('speaking', { on });
+    utterance.onend = utterance.onerror = () => heard(false);
     speechSynthesis.cancel();
+    heard(true);
     speechSynthesis.speak(utterance);
   }
 

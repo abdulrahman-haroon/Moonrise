@@ -182,6 +182,11 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         });
     }
 
+    pub async fn tell(&mut self, text: &str) {
+        self.show(View::new(Orb::Replying, text).local());
+        self.speak().await;
+    }
+
     pub fn listen(&mut self) {
         if self.waiting.is_none() {
             self.session = Session::default();

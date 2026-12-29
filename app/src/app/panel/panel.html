@@ -173,7 +173,7 @@
             </li>
           }
         </ul>
-        <h2>Websites it may open without asking</h2>
+        <h2>Sites it may open even with a very long address</h2>
         <ul class="list">
           @for (name of domains(); track name) {
             <li>
@@ -235,6 +235,51 @@
       }
 
       @case ('settings') {
+        <h2>Voice</h2>
+        <ul class="list">
+          @if (config()?.nickname; as nickname) {
+            <li>
+              <label class="between">
+                <span
+                  ><b>Listen for “{{ nickname }}”</b
+                  ><span class="hint"
+                    >The microphone stays on and everything is checked on this PC. Mute from the
+                    tray icon.</span
+                  ></span
+                >
+                <input
+                  #box
+                  type="checkbox"
+                  role="switch"
+                  [checked]="config()?.wake"
+                  (change)="update({ wake: box.checked })"
+                />
+              </label>
+            </li>
+            <li class="between">
+              <span>Name</span>
+              <button type="button" class="danger" (click)="forgetName()">Forget name</button>
+            </li>
+          } @else {
+            <li>
+              <b>No name yet</b
+              ><span class="hint"
+                >Hold the talk key and say “your name is Nova”, or any name you like.</span
+              >
+            </li>
+          }
+        </ul>
+        <h2>What it remembers</h2>
+        <ul class="list">
+          @for (preference of config()?.preferences; track preference) {
+            <li class="between">
+              <span>{{ preference }}</span>
+              <button type="button" class="danger" (click)="forget(preference)">Delete</button>
+            </li>
+          } @empty {
+            <li><span class="hint">Say “remember that I fly from Dublin”.</span></li>
+          }
+        </ul>
         <h2>Behaviour</h2>
         <ul class="list">
           <li>

@@ -3,9 +3,10 @@ use std::process::Command;
 use std::time::Instant;
 
 use ishara_adapters::ollama::Ollama;
-use ishara_adapters::speech::Transcriber;
+use ishara_adapters::speech::{Segmenter, Transcriber};
 use ishara_core::Planner;
 use ishara_domain::action::Action;
+use ishara_domain::router::wake;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -169,6 +170,34 @@ fn speech(models: &str, model: &str, files: &[String]) -> Result<(), Box<dyn std
     Ok(())
 }
 
+fn wake_bench(
+    models: &str,
+    model: &str,
+    name: &str,
+    files: &[String],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let transcriber = Transcriber::load(Path::new(models), model)?;
+    for file in files {
+        let mut audio = samples(file)?;
+        audio.extend(vec![0.0; 16_000]);
+        let mut segmenter = Segmenter::default();
+        let mut heard = 0;
+        for chunk in audio.chunks(1600) {
+            for utterance in segmenter.push(chunk) {
+                let start = Instant::now();
+                let text = transcriber.transcribe(&utterance)?;
+                let seconds = start.elapsed().as_secs_f32();
+                println!("{seconds:.2}s {text:?} -> {:?}", wake(&text, name));
+                heard += 1;
+            }
+        }
+        if heard == 0 {
+            println!("nothing heard in {file}");
+        }
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -176,8 +205,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         [mode, model] if mode == "planner" => planner(model).await,
         [mode, model] if mode == "injection" => injection(model).await,
         [mode, folder, model, files @ ..] if mode == "speech" => speech(folder, model, files),
+        [mode, folder, model, name, files @ ..] if mode == "wake" => {
+            wake_bench(folder, model, name, files)
+        }
         _ => Err(
-            "usage: bench planner|injection <model> | bench speech <folder> <model> <wav>..."
+            "usage: bench planner|injection <model> | bench speech <folder> <model> <wav>... | bench wake <folder> <model> <name> <wav>..."
                 .into(),
         ),
     }

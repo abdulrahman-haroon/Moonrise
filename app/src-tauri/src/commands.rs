@@ -6,6 +6,7 @@ use std::sync::{Mutex, MutexGuard};
 use ishara_adapters::ollama::{Ollama, Progress};
 use ishara_adapters::store::{Config, Logged, Store};
 use ishara_core::View;
+use ishara_domain::router::Memory;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, State, Window};
 use tauri_plugin_autostart::ManagerExt;
@@ -42,14 +43,23 @@ impl App {
     fn apply(&self, app: &AppHandle, config: Config) -> Result<(), String> {
         self.store()?.save(&config).map_err(|e| e.to_string())?;
         self.voice.use_model(config.speech_model.clone());
+        self.voice.wake_for(wake_name(&config));
         autostart(app, config.autostart)?;
         app.emit("config", &config).map_err(|e| e.to_string())?;
         self.engine.send(Command::Configure(Box::new(config)));
         Ok(())
     }
 
+    pub fn recollect(&self, app: &AppHandle, memory: Memory) -> Result<String, String> {
+        let mut config = self.config()?;
+        let reply = config.recollect(memory);
+        self.apply(app, config)?;
+        Ok(reply)
+    }
+
     pub fn toggle_mute(&self, app: &AppHandle) {
         let muted = !self.muted.fetch_xor(true, Ordering::SeqCst);
+        self.voice.mute(muted);
         if muted {
             self.voice.discard();
             self.engine.stop();
@@ -104,6 +114,15 @@ pub fn deny(state: State<'_, App>) {
     state.engine.send(Command::Cancel);
 }
 
+pub fn wake_name(config: &Config) -> Option<String> {
+    (config.wake && !config.nickname.is_empty()).then(|| config.nickname.clone())
+}
+
+#[tauri::command]
+pub fn speaking(state: State<'_, App>, on: bool) {
+    state.voice.speaking(on);
+}
+
 #[tauri::command]
 pub fn stop(state: State<'_, App>) {
     state.engine.stop();
@@ -151,6 +170,9 @@ pub struct Change {
     read_aloud: bool,
     reduce_motion: bool,
     autostart: bool,
+    nickname: String,
+    wake: bool,
+    preferences: Vec<String>,
 }
 
 #[tauri::command]
@@ -166,6 +188,9 @@ pub fn save(app: AppHandle, state: State<'_, App>, change: Change) -> Result<(),
     config.read_aloud = change.read_aloud;
     config.reduce_motion = change.reduce_motion;
     config.autostart = change.autostart;
+    config.nickname = change.nickname;
+    config.wake = change.wake;
+    config.preferences = change.preferences;
     state.apply(&app, config)
 }
 

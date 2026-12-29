@@ -81,8 +81,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         handle.clone(),
         engine.clone(),
         models.clone(),
-        config.speech_model,
+        config.speech_model.clone(),
     );
+    voice.wake_for(commands::wake_name(&config));
     app.manage(App {
         engine,
         voice,
@@ -121,6 +122,7 @@ fn main() -> Result<(), tauri::Error> {
             commands::confirm,
             commands::pick,
             commands::deny,
+            commands::speaking,
             commands::stop,
             commands::fit,
             commands::save,

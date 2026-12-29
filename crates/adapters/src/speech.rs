@@ -11,6 +11,65 @@ use whisper_rs::{
 pub const RATE: u32 = 16_000;
 const MAX_SECONDS: u32 = 60;
 const VAD_MODEL: &str = "ggml-silero-v6.2.0.bin";
+const FRAME: usize = RATE as usize * 30 / 1000;
+const LEAD: usize = RATE as usize * 3 / 10;
+const PAUSE: usize = RATE as usize * 7 / 10;
+const LONGEST: usize = RATE as usize * 15;
+const QUIETEST: f32 = 0.008;
+
+#[derive(Default)]
+pub struct Segmenter {
+    pending: Vec<f32>,
+    utterance: Vec<f32>,
+    silence: usize,
+    voiced: usize,
+    floor: f32,
+}
+
+impl Segmenter {
+    pub fn push(&mut self, samples: &[f32]) -> Vec<Vec<f32>> {
+        self.pending.extend_from_slice(samples);
+        let mut finished = Vec::new();
+        let whole = self.pending.len() / FRAME * FRAME;
+        let frames: Vec<f32> = self.pending.drain(..whole).collect();
+        for frame in frames.chunks(FRAME) {
+            let level = (frame.iter().map(|s| s * s).sum::<f32>() / FRAME as f32).sqrt();
+            let loud = level > (self.floor * 3.0).max(QUIETEST);
+            self.floor = if level < self.floor {
+                level
+            } else {
+                self.floor + (level - self.floor) * 0.005
+            };
+            self.utterance.extend_from_slice(frame);
+            if loud {
+                self.voiced += FRAME;
+                self.silence = 0;
+            } else if self.voiced == 0 {
+                let extra = self.utterance.len().saturating_sub(LEAD);
+                self.utterance.drain(..extra);
+                continue;
+            } else {
+                self.silence += FRAME;
+            }
+            if self.silence >= PAUSE || self.utterance.len() >= LONGEST {
+                let utterance = std::mem::take(&mut self.utterance);
+                if self.voiced >= LEAD {
+                    finished.push(utterance);
+                }
+                self.voiced = 0;
+                self.silence = 0;
+            }
+        }
+        finished
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self {
+            floor: self.floor,
+            ..Self::default()
+        };
+    }
+}
 
 fn mono_16k(samples: &[f32], rate: u32) -> Vec<f32> {
     if rate == RATE || samples.is_empty() {
@@ -101,6 +160,10 @@ impl Recorder {
     }
 
     pub fn finish(self) -> Vec<f32> {
+        self.drain()
+    }
+
+    pub fn drain(&self) -> Vec<f32> {
         let samples = self
             .samples
             .lock()
@@ -196,6 +259,28 @@ mod tests {
         assert_eq!(out.len(), 16_000);
         assert!(out.iter().all(|s| (*s - 0.5).abs() < 1e-6));
         assert!(mono_16k(&[], 44_100).is_empty());
+    }
+
+    #[test]
+    fn a_phrase_ends_at_a_pause_and_silence_is_dropped() {
+        let tone = |seconds: f32, level: f32| vec![level; (RATE as f32 * seconds) as usize];
+        let mut segmenter = Segmenter::default();
+        assert!(segmenter.push(&tone(3.0, 0.001)).is_empty());
+        assert!(segmenter.push(&tone(1.0, 0.2)).is_empty());
+        let finished = segmenter.push(&tone(1.0, 0.001));
+        assert_eq!(finished.len(), 1);
+        assert!(finished[0].len() <= RATE as usize * 21 / 10);
+        assert!(segmenter.push(&tone(0.1, 0.2)).is_empty());
+        assert!(segmenter.push(&tone(1.0, 0.001)).is_empty());
+    }
+
+    #[test]
+    fn steady_noise_does_not_keep_a_phrase_open() {
+        let tone = |seconds: f32, level: f32| vec![level; (RATE as f32 * seconds) as usize];
+        let mut segmenter = Segmenter::default();
+        segmenter.push(&tone(20.0, 0.012));
+        assert!(segmenter.push(&tone(1.0, 0.2)).is_empty());
+        assert_eq!(segmenter.push(&tone(1.0, 0.012)).len(), 1);
     }
 
     #[test]

@@ -2,6 +2,7 @@ use std::path::Path;
 
 use ishara_core::{Audit, Entry};
 use ishara_domain::policy::Permissions;
+use ishara_domain::router::Memory;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +18,9 @@ pub struct Config {
     pub read_aloud: bool,
     pub reduce_motion: bool,
     pub autostart: bool,
+    pub nickname: String,
+    pub wake: bool,
+    pub preferences: Vec<String>,
 }
 
 impl Default for Config {
@@ -29,6 +33,57 @@ impl Default for Config {
             read_aloud: false,
             reduce_motion: false,
             autostart: true,
+            nickname: String::new(),
+            wake: false,
+            preferences: Vec::new(),
+        }
+    }
+}
+
+const MAX_PREFERENCES: usize = 30;
+
+impl Config {
+    pub fn recollect(&mut self, memory: Memory) -> String {
+        match memory {
+            Memory::Name(name) => {
+                self.wake = true;
+                self.nickname = name;
+                format!(
+                    "I'm {}. Say my name to talk to me. You can turn that off in Settings.",
+                    self.nickname
+                )
+            }
+            Memory::Remember(fact) => {
+                self.preferences.retain(|p| !p.eq_ignore_ascii_case(&fact));
+                self.preferences.push(fact);
+                let extra = self.preferences.len().saturating_sub(MAX_PREFERENCES);
+                self.preferences.drain(..extra);
+                "I'll remember that.".to_owned()
+            }
+            Memory::Forget(what) => {
+                let what = what.to_lowercase();
+                let before = self.preferences.len();
+                if what == "your name" {
+                    self.nickname.clear();
+                    self.wake = false;
+                    return "I have forgotten my name.".to_owned();
+                }
+                if what == "everything" {
+                    self.preferences.clear();
+                } else {
+                    self.preferences
+                        .retain(|p| !p.to_lowercase().contains(&what));
+                }
+                if self.preferences.len() < before {
+                    "Forgotten.".to_owned()
+                } else {
+                    "I had nothing about that.".to_owned()
+                }
+            }
+            Memory::Recall if self.preferences.is_empty() => {
+                "I have nothing saved about you.".to_owned()
+            }
+            Memory::Recall => format!("I remember: {}.", self.preferences.join("; ")),
         }
     }
 }
@@ -128,6 +183,23 @@ impl Audit for Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_said_can_be_recalled_and_forgotten() {
+        let mut config = Config::default();
+        config.recollect(Memory::Name("Nova".to_owned()));
+        assert!(config.wake);
+        config.recollect(Memory::Remember("I fly from Dublin".to_owned()));
+        assert_eq!(
+            config.recollect(Memory::Recall),
+            "I remember: I fly from Dublin."
+        );
+        assert_eq!(
+            config.recollect(Memory::Forget("dublin".to_owned())),
+            "Forgotten."
+        );
+        assert!(config.preferences.is_empty());
+    }
 
     #[test]
     fn config_round_trips_and_reading_aloud_is_off_by_default() {
