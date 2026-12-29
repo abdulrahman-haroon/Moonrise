@@ -113,11 +113,12 @@ export class OrbRenderer {
     this.time += dt;
     this.phase += dt * this.now.p[1];
     const breath = 0.22 + 0.14 * Math.sin(this.time * 6);
-    const input = this.state === 'listening' ? Math.max(this.heard, breath) : 0;
+    const listening = this.state === 'listening';
+    const input = listening ? Math.max(this.heard, still ? 0 : breath) : 0;
     this.level += (input - this.level) * Math.min(1, dt * 18);
-    this.draw(still ? 2 : this.time, still ? 2 : this.phase, still ? 0 : this.level);
+    this.draw(still ? 2 : this.time, still ? 2 : this.phase, this.level);
     const resting = this.state === 'idle' || this.state === 'muted';
-    if (!still && !(resting && this.time - this.since > SETTLE_SECONDS)) {
+    if (still ? listening : !(resting && this.time - this.since > SETTLE_SECONDS)) {
       this.frame = requestAnimationFrame((next) => this.step(next));
     }
   }
