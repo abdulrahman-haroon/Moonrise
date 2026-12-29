@@ -45,12 +45,26 @@ textarea {
   width: 100%;
   min-height: 36px;
   padding: 8px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--muted);
   border-radius: 10px;
-  background: var(--panel);
+  background: var(--bg);
   color: inherit;
   font: inherit;
   resize: vertical;
+}
+:is(input[type='text'], textarea):hover {
+  border-color: var(--accent);
+}
+:is(input[type='text'], textarea)[aria-invalid='true'] {
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+button:hover:not(:disabled) {
+  border-color: var(--accent);
 }
 button.primary {
   background: var(--accent);
@@ -58,14 +72,21 @@ button.primary {
   color: var(--on-accent);
   font-weight: 600;
 }
+button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 80%, var(--text));
+}
 button.danger {
   color: var(--danger);
+}
+button.danger:hover:not(:disabled) {
+  border-color: var(--danger);
 }
 button[aria-pressed='true'] {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
-button:disabled {
+button:disabled,
+input:disabled {
   opacity: 0.55;
   cursor: default;
 }
@@ -237,70 +258,70 @@ body.panel {
   background: var(--bg);
 }
 h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+h2 {
   margin: 0;
   font:
-    350 28px/1.2 'Segoe UI Variable Display',
+    600 17px/1.3 'Segoe UI Variable Display',
     'Segoe UI',
     sans-serif;
 }
-h2 {
-  margin: 8px 0 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-.group {
-  display: grid;
-  grid-template-columns: 150px minmax(0, 1fr);
-  align-items: start;
-  gap: 24px;
-  padding: 18px 0;
-  border-top: 1px solid var(--line);
-}
 .shell {
   display: grid;
-  grid-template-columns: 208px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   height: 100vh;
 }
-.shell > nav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 20px 12px;
-  background: var(--panel);
+.band {
+  color-scheme: dark;
+  display: grid;
+  justify-items: center;
+  padding: 0 16px 14px;
+  background: #061434;
+  color: var(--text);
 }
-.shell > nav button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
+.band canvas {
+  width: 150px;
+  height: 150px;
+  margin: -20px 0 -26px;
+}
+.band .status {
+  display: grid;
+  place-items: center;
+  min-height: 34px;
+  max-width: 640px;
+  margin: 0 0 14px;
+  padding-top: 4px;
+  font-weight: 500;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.band .segments {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.band .segments button:not([aria-current]) {
   color: var(--muted);
-  text-align: left;
 }
-.shell > nav svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.shell > nav button:hover {
-  background: var(--fill);
-}
-.shell > nav button[aria-current] {
-  background: var(--fill);
-  color: var(--accent);
-  font-weight: 600;
+.band .segments button:focus-visible {
+  outline-offset: -2px;
 }
 main {
+  position: relative;
   overflow-y: auto;
-  padding: 0 32px 40px;
+  padding: 28px 24px 48px;
 }
 main > * {
-  max-width: 720px;
+  max-width: 640px;
+  margin-inline: auto;
+}
+.group {
+  margin-bottom: 32px;
 }
 main::-webkit-scrollbar {
   width: 12px;
@@ -314,44 +335,36 @@ main::-webkit-scrollbar-thumb {
 main::-webkit-scrollbar-thumb:hover {
   background-color: var(--accent);
 }
-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding: 20px 0 6px;
-  background: var(--bg);
-}
-.message {
-  min-height: 1.4em;
-  color: var(--accent);
-}
 .list,
-.cards,
 .tiles {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 .list > li {
-  padding: 8px 0;
-  overflow-wrap: anywhere;
-}
-.cards {
-  display: grid;
-  gap: 4px;
-}
-.cards > li {
-  padding: 10px 14px;
+  margin: 0 -12px;
+  padding: 10px 12px;
   border-radius: 10px;
   overflow-wrap: anywhere;
 }
-.cards > li.selected {
+.list > li.between:has(input, button):hover {
   background: var(--fill);
+}
+.field {
+  display: grid;
+  gap: 6px;
+}
+.field p {
+  margin: 0;
+}
+.name {
+  font-weight: 600;
 }
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 8px;
+  padding: 10px 0;
 }
 .tiles label {
   display: flex;
@@ -364,17 +377,11 @@ header {
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.tiles label:has(:checked) {
+.tiles label:is(:hover, :has(:checked)) {
   border-color: var(--accent);
+}
+.tiles label:has(:checked) {
   background: var(--fill);
-}
-.download {
-  padding: 14px 18px;
-  border: 1px solid var(--accent);
-  border-radius: 10px;
-}
-.download {
-  margin-bottom: 12px;
 }
 .between {
   display: flex;
@@ -382,25 +389,31 @@ header {
   justify-content: space-between;
   align-items: center;
 }
+.between > :first-child {
+  min-width: 0;
+}
 .row {
   display: flex;
   flex: none;
   align-items: center;
   gap: 8px;
 }
-.hint,
-.meta {
+.hint {
   display: block;
+  margin-block: 0;
   color: var(--muted);
   font-size: 13px;
   font-weight: 400;
 }
-.muted {
-  color: var(--muted);
-  font-size: 14px;
+.error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 600;
 }
 .chips {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .chip {
@@ -437,6 +450,14 @@ input[role='switch'] {
   background: radial-gradient(circle at 11px 50%, var(--muted) 7px, transparent 7.5px);
   cursor: pointer;
 }
+input[role='switch']:hover:not(:disabled) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--fill);
+}
+input[role='switch'][aria-invalid='true'] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
+}
 input[role='switch']:checked {
   border-color: var(--accent);
   background:
@@ -464,7 +485,6 @@ kbd {
 progress {
   width: 100%;
   height: 8px;
-  margin-top: 10px;
   accent-color: var(--accent);
 }
 .segments {
@@ -476,10 +496,10 @@ progress {
   background: var(--panel);
 }
 .segments button {
-  border: 0;
+  border-color: transparent;
   background: none;
 }
-.segments button[aria-pressed='true'] {
+.segments button:is([aria-pressed='true'], [aria-current]) {
   background: var(--accent);
   box-shadow: none;
   color: var(--on-accent);
@@ -503,27 +523,6 @@ progress {
   margin: 6px 0;
   font-size: 14px;
 }
-.empty {
-  padding: 40px 20px;
-  color: var(--muted);
-  text-align: center;
-}
-.table {
-  padding-bottom: 8px;
-}
-.rules {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-.rules td {
-  padding: 8px 12px 8px 0;
-  vertical-align: top;
-}
-.rules td:last-child {
-  color: var(--muted);
-}
-
 @keyframes word {
   from {
     opacity: 0;

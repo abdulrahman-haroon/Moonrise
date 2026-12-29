@@ -1,113 +1,175 @@
-<div class="shell">
-  <nav aria-label="Sections">
-    @for (item of pages; track item) {
-      <button
-        type="button"
-        [attr.aria-current]="item === page() ? 'page' : null"
-        (click)="open(item)"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons[item]" /></svg>
-        {{ titles[item] }}
-      </button>
-    }
-  </nav>
-  <main>
-    <header>
-      <h1>{{ titles[page()] }}</h1>
-      <p class="message" role="status">{{ message() }}</p>
-    </header>
+<ng-template #failed let-at>
+  @if (failure(at); as text) {
+    <p class="error" [id]="at + '-error'">{{ text }}</p>
+  }
+</ng-template>
 
-    @if (pulling(); as progress) {
-      <section class="download">
-        <div class="between">
-          <span
-            ><b>{{ progress.model }}</b
-            ><span class="hint">{{ progress.status }}</span></span
-          >
-          @if (progress.percent !== null) {
-            <strong>{{ progress.percent.toFixed(0) }}%</strong>
-          }
-        </div>
-        <progress
-          max="100"
-          [attr.value]="progress.percent"
-          aria-label="Download progress"
-        ></progress>
-      </section>
-    }
+<ng-template #flag let-key let-label="label" let-hint="hint" let-off="off">
+  <li class="between">
+    <div>
+      <label class="name" [for]="key">{{ label }}</label>
+      <p class="hint" [id]="key + '-hint'">{{ hint }}</p>
+      <ng-container [ngTemplateOutlet]="failed" [ngTemplateOutletContext]="{ $implicit: key }" />
+    </div>
+    <input
+      #box
+      type="checkbox"
+      role="switch"
+      [id]="key"
+      [attr.aria-describedby]="describedBy(key)"
+      [attr.aria-invalid]="failure(key) ? true : null"
+      [disabled]="off"
+      [checked]="isOn(key)"
+      (change)="flip(key, box)"
+    />
+  </li>
+</ng-template>
+
+<div class="shell">
+  <div class="band">
+    <canvas #orb aria-hidden="true"></canvas>
+    <p class="status" role="status">{{ line() }}</p>
+    <nav class="segments" aria-label="Sections">
+      @for (item of pages; track item) {
+        <button
+          type="button"
+          [attr.aria-current]="item === page() ? 'page' : null"
+          (click)="open(item)"
+        >
+          {{ titles[item] }}
+        </button>
+      }
+    </nav>
+  </div>
+  <main #content>
+    <h1>{{ titles[page()] }}</h1>
 
     @switch (page()) {
       @case ('models') {
+        <ng-container
+          [ngTemplateOutlet]="failed"
+          [ngTemplateOutletContext]="{ $implicit: 'models' }"
+        />
         @if (models(); as data) {
-          <p class="muted">
-            Everything runs on this PC:
-            @if (data.computer.video_gigabytes; as video) {
-              {{ video.toFixed(0) }} GB video memory,
-            }
-            {{ data.computer.memory_gigabytes.toFixed(0) }} GB RAM.
-          </p>
           <section class="group">
-            <h2>Installed planner models</h2>
-            <ul class="cards">
+            <h2>Planner models</h2>
+            <p class="hint">
+              Decides what to do. Runs on this PC:
+              @if (data.computer.video_gigabytes; as video) {
+                {{ video.toFixed(0) }} GB video memory,
+              }
+              {{ data.computer.memory_gigabytes.toFixed(0) }} GB RAM.
+            </p>
+            <ul class="list">
               @for (model of data.installed; track model.name) {
-                <li [class.selected]="config()?.planner_model === model.name">
-                  <div class="between">
-                    <div>
-                      <b>{{ model.name }}</b>
-                      <p class="chips">
-                        <span
-                          class="chip"
-                          [class.ok]="model.fit === 'Fits'"
-                          [class.warn]="model.fit !== 'Fits'"
-                          >{{ model.fit }}</span
-                        >
-                        @if (model.recommended) {
-                          <span class="chip ok">Recommended</span>
-                        }
-                      </p>
-                    </div>
-                    <div class="row">
-                      @if (config()?.planner_model === model.name) {
-                        <span class="chip current">In use</span>
-                      } @else {
-                        <button
-                          type="button"
-                          class="primary"
-                          (click)="update({ planner_model: model.name })"
-                        >
-                          Use
-                        </button>
+                <li class="between">
+                  <div>
+                    <span class="name">{{ model.name }}</span>
+                    <p class="chips">
+                      <span
+                        class="chip"
+                        [class.ok]="model.fit === 'Fits'"
+                        [class.warn]="model.fit !== 'Fits'"
+                        >{{ model.fit }}</span
+                      >
+                      @if (model.recommended) {
+                        <span class="chip ok">Recommended</span>
                       }
-                      <button type="button" class="danger" (click)="remove(model.name)">
-                        {{ removing() === model.name ? 'Confirm delete' : 'Delete' }}
-                      </button>
-                    </div>
+                    </p>
+                    <p class="hint">
+                      {{ model.gigabytes.toFixed(1) }} GB, {{ model.quantization }}.
+                      {{ model.license }}.
+                      {{ model.benchmark ? 'Benchmark: ' + model.benchmark : 'Not benchmarked' }}.
+                    </p>
+                    <ng-container
+                      [ngTemplateOutlet]="failed"
+                      [ngTemplateOutletContext]="{ $implicit: 'model-' + model.name }"
+                    />
                   </div>
-                  <p class="meta">
-                    {{ model.gigabytes.toFixed(1) }} GB, {{ model.quantization }}.
-                    {{ model.license }}.
-                    {{ model.benchmark ? 'Benchmark: ' + model.benchmark : 'Not benchmarked' }}.
-                  </p>
+                  <div class="row">
+                    @if (config()?.planner_model === model.name) {
+                      <span class="chip current">In use</span>
+                    } @else {
+                      <button
+                        type="button"
+                        [attr.aria-label]="'Use ' + model.name"
+                        (click)="
+                          save(
+                            'model-' + model.name,
+                            { planner_model: model.name },
+                            'Now planning with ' + model.name
+                          )
+                        "
+                      >
+                        Use
+                      </button>
+                    }
+                    <button
+                      type="button"
+                      class="danger"
+                      [attr.aria-label]="
+                        (removing() === model.name ? 'Confirm delete ' : 'Delete ') + model.name
+                      "
+                      (click)="remove(model.name)"
+                    >
+                      {{ removing() === model.name ? 'Confirm delete' : 'Delete' }}
+                    </button>
+                  </div>
                 </li>
+              } @empty {
+                <li class="hint">No planner model yet. Download one below to start.</li>
               }
             </ul>
           </section>
           <section class="group">
             <h2>Get a model</h2>
             <ul class="list">
+              @if (pulling(); as progress) {
+                <li class="field">
+                  <div class="between">
+                    <span class="name">{{ progress.model }}</span>
+                    @if (progress.percent !== null) {
+                      <span>{{ progress.percent.toFixed(0) }}%</span>
+                    }
+                  </div>
+                  <progress
+                    max="100"
+                    [attr.value]="progress.percent"
+                    aria-label="Download progress"
+                  ></progress>
+                  <p class="hint">
+                    Other downloads wait until this one finishes. Status: {{ progress.status }}.
+                  </p>
+                </li>
+              }
               @for (name of suggestions(); track name) {
                 <li class="between">
-                  <b>{{ name }}</b>
-                  <button type="button" [disabled]="pulling() !== null" (click)="pull(name)">
+                  <div>
+                    <span class="name">{{ name }}</span>
+                    <ng-container
+                      [ngTemplateOutlet]="failed"
+                      [ngTemplateOutletContext]="{ $implicit: 'pull-' + name }"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    [attr.aria-label]="'Download ' + name"
+                    [disabled]="pulling() !== null"
+                    (click)="pull(name)"
+                  >
                     Download
                   </button>
                 </li>
               }
               <li class="between">
-                <span
-                  ><b>Another model</b
-                  ><span class="hint">Copy its name, for example one starting hf.co/.</span></span
-                >
+                <div>
+                  <span class="name">Another model</span>
+                  <p class="hint">Copy its name, for example one starting hf.co/.</p>
+                  <ng-container
+                    [ngTemplateOutlet]="failed"
+                    [ngTemplateOutletContext]="{ $implicit: 'pull-copied' }"
+                  />
+                </div>
                 <button type="button" [disabled]="pulling() !== null" (click)="pullFromClipboard()">
                   Download copied name
                 </button>
@@ -116,49 +178,40 @@
           </section>
           <section class="group">
             <h2>Speech to text</h2>
+            <p class="hint">Large speech models run on the processor and can take many seconds.</p>
             <ul class="list">
               @for (name of data.speech; track name) {
                 <li class="between">
-                  <b>{{ name }}</b>
+                  <div>
+                    <span class="name">{{ name }}</span>
+                    <ng-container
+                      [ngTemplateOutlet]="failed"
+                      [ngTemplateOutletContext]="{ $implicit: 'speech-' + name }"
+                    />
+                  </div>
                   @if (config()?.speech_model === name) {
                     <span class="chip current">In use</span>
                   } @else {
-                    <button type="button" (click)="update({ speech_model: name })">Use</button>
+                    <button
+                      type="button"
+                      [attr.aria-label]="'Use ' + name"
+                      (click)="
+                        save('speech-' + name, { speech_model: name }, 'Now listening with ' + name)
+                      "
+                    >
+                      Use
+                    </button>
                   }
                 </li>
               }
             </ul>
           </section>
-          <p class="muted">Large speech models run on the processor and can take many seconds.</p>
-        } @else {
-          <p class="muted">Looking for models…</p>
+        } @else if (loading()) {
+          <p class="hint">Looking for models…</p>
         }
       }
 
       @case ('permissions') {
-        <p class="muted">
-          These rules are enforced by the app, not by the model. There is no “always allow”.
-        </p>
-        <div class="table">
-          <table class="rules">
-            <tr>
-              <td>Open an app, read a window</td>
-              <td>Runs and is logged</td>
-            </tr>
-            <tr>
-              <td>Type a draft, go to a page</td>
-              <td>Runs and is logged</td>
-            </tr>
-            <tr>
-              <td>Send, delete, pay, install, shell</td>
-              <td>Shows what will happen and asks every time</td>
-            </tr>
-            <tr>
-              <td>Passwords, banking, security software</td>
-              <td>Refused. Cannot be turned on</td>
-            </tr>
-          </table>
-        </div>
         <section class="group">
           <h2>Apps it may read and control</h2>
           <ul class="tiles">
@@ -169,16 +222,24 @@
                     #box
                     type="checkbox"
                     [checked]="config()?.permissions?.apps?.includes(name)"
-                    (change)="toggle('apps', name, box.checked)"
+                    (change)="toggle('apps', name, box)"
                   />
                   {{ label(name) }}
                 </label>
+                <ng-container
+                  [ngTemplateOutlet]="failed"
+                  [ngTemplateOutletContext]="{ $implicit: 'apps-' + name }"
+                />
               </li>
             }
           </ul>
         </section>
         <section class="group">
-          <h2>Sites it may open even with a very long address</h2>
+          <h2>Sites it may open from a long address without asking</h2>
+          <p class="hint">
+            Long addresses can carry your words to a site, so Ishara asks first for any site not
+            ticked here.
+          </p>
           <ul class="tiles">
             @for (name of domains(); track name) {
               <li>
@@ -187,18 +248,44 @@
                     #box
                     type="checkbox"
                     [checked]="config()?.permissions?.domains?.includes(name)"
-                    (change)="toggle('domains', name, box.checked)"
+                    (change)="toggle('domains', name, box)"
                   />
                   {{ name }}
                 </label>
+                <ng-container
+                  [ngTemplateOutlet]="failed"
+                  [ngTemplateOutletContext]="{ $implicit: 'domains-' + name }"
+                />
               </li>
             }
+          </ul>
+        </section>
+        <section class="group">
+          <h2>Fixed rules</h2>
+          <p class="hint">Enforced by the app, not by the model. There is no “always allow”.</p>
+          <ul class="list">
+            <li class="between">
+              <span class="name">Open an app, read a window</span>
+              <span class="hint">Runs and is logged</span>
+            </li>
+            <li class="between">
+              <span class="name">Type a draft, go to a page</span>
+              <span class="hint">Runs and is logged</span>
+            </li>
+            <li class="between">
+              <span class="name">Send, delete, pay, install, shell</span>
+              <span class="warn">Shows what will happen and asks every time</span>
+            </li>
+            <li class="between">
+              <span class="name">Passwords, banking, security software</span>
+              <span class="bad">Refused. Cannot be turned on</span>
+            </li>
           </ul>
         </section>
       }
 
       @case ('activity') {
-        <div class="between">
+        <div class="between group">
           <div class="segments" role="group" aria-label="Filter">
             @for (name of filters; track name) {
               <button
@@ -210,23 +297,29 @@
               </button>
             }
           </div>
-          <button type="button" (click)="open('activity')">Refresh</button>
+          <button type="button" [disabled]="loading()" (click)="open('activity')">
+            {{ loading() ? 'Loading…' : 'Refresh' }}
+          </button>
         </div>
+        <ng-container
+          [ngTemplateOutlet]="failed"
+          [ngTemplateOutletContext]="{ $implicit: 'activity' }"
+        />
         @for (day of days(); track day.date) {
           <section class="group">
-            <h2>{{ day.date }}</h2>
+            <h2>{{ longDate(day.date) }}</h2>
             <ul class="list">
               @for (entry of day.entries; track $index) {
                 <li class="entry">
                   <time>{{ entry.at.slice(11, 16) }}</time>
                   <div>
-                    <b>{{ entry.heard }}</b>
-                    <span class="hint">{{ entry.action }}</span>
+                    <span class="name">{{ entry.heard }}</span>
+                    <p class="hint">{{ entry.action }}</p>
                     <p class="result">{{ entry.result }}</p>
                     <p class="chips">
-                      <span class="chip" [class.bad]="entry.tier === 'blocked'">{{
-                        entry.tier
-                      }}</span>
+                      @if (tiers[entry.tier]; as tier) {
+                        <span class="chip" [class.bad]="entry.tier === 'blocked'">{{ tier }}</span>
+                      }
                       @if (entry.left_pc) {
                         <span class="chip warn">Left this PC</span>
                       }
@@ -237,204 +330,213 @@
             </ul>
           </section>
         } @empty {
-          <p class="empty">Nothing here yet. Hold Ctrl+Alt+Period and ask for something.</p>
+          @if (!loading() && !failure('activity')) {
+            <p class="hint">
+              {{
+                entries().length
+                  ? 'Nothing matches this filter.'
+                  : 'Nothing here yet. Hold Ctrl+Alt+Period and ask for something.'
+              }}
+            </p>
+          }
         }
-        <p class="muted">Stored on this PC only. Addresses, long numbers and secrets are hidden.</p>
+        <p class="hint">Stored on this PC only. Addresses, long numbers and secrets are hidden.</p>
       }
 
       @case ('settings') {
         <section class="group">
-          <h2>Wake name</h2>
+          <h2>Talking to Ishara</h2>
           <ul class="list">
-            <li class="between">
-              <input
-                #name
-                type="text"
-                maxlength="30"
-                aria-label="Wake name"
-                placeholder="For example Nova"
-                [value]="config()?.nickname ?? ''"
-                (keydown.enter)="rename(name.value)"
+            <li class="field">
+              <label class="name" for="nickname">Wake name</label>
+              <div class="between">
+                <input
+                  #wakeName
+                  id="nickname"
+                  type="text"
+                  maxlength="30"
+                  placeholder="For example Nova"
+                  [attr.aria-describedby]="describedBy('nickname')"
+                  [attr.aria-invalid]="failure('nickname') ? true : null"
+                  [value]="name()"
+                  (input)="editName(wakeName.value)"
+                  (keydown.enter)="rename()"
+                />
+                <button
+                  type="button"
+                  class="primary"
+                  aria-label="Save wake name"
+                  [disabled]="!renamed()"
+                  (click)="rename()"
+                >
+                  Save
+                </button>
+              </div>
+              <p class="hint" id="nickname-hint">
+                @if (renamed()) {
+                  <span class="warn">Not saved yet.</span>
+                } @else if (config()?.nickname) {
+                  Clear it to go back to the talk key only.
+                } @else {
+                  Save a name to talk to it without holding a key.
+                }
+              </p>
+              <ng-container
+                [ngTemplateOutlet]="failed"
+                [ngTemplateOutletContext]="{ $implicit: 'nickname' }"
               />
-              <button type="button" class="primary" (click)="rename(name.value)">Save</button>
             </li>
             @if (config()?.nickname; as nickname) {
-              <li>
-                <label class="between">
-                  <span
-                    ><b>Listen for “{{ nickname }}”</b
-                    ><span class="hint"
-                      >Say “{{ nickname }}” and then what you want, with no key. Other talk is
-                      ignored. The microphone stays on, is checked only on this PC and can be muted
-                      from the tray.</span
-                    ></span
-                  >
-                  <input
-                    #box
-                    type="checkbox"
-                    role="switch"
-                    [checked]="config()?.wake"
-                    (change)="update({ wake: box.checked })"
-                  />
-                </label>
-              </li>
-            } @else {
-              <li>
-                <span class="hint">Save a name to talk to it without holding a key.</span>
-              </li>
+              <ng-container
+                [ngTemplateOutlet]="flag"
+                [ngTemplateOutletContext]="{
+                  $implicit: 'wake',
+                  label: 'Listen for “' + nickname + '”',
+                  hint: silent()
+                    ? 'No microphone found. Connect one to use this.'
+                    : 'Say “' +
+                      nickname +
+                      '” and then what you want, with no key. Other talk is ignored. The microphone stays on, is checked only on this PC and can be muted from the tray.',
+                  off: silent() && !config()?.wake,
+                }"
+              />
             }
+            <li class="between">
+              <span class="name">Hold to talk</span
+              ><span class="row"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>.</kbd></span>
+            </li>
+            <li class="between">
+              <span class="name">Stop everything</span
+              ><span class="row"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Esc</kbd></span>
+            </li>
           </ul>
         </section>
         <section class="group">
           <h2>About you</h2>
           <ul class="list">
-            <li>
+            <li class="field">
+              <label class="name" for="about">Facts it should know, one per line</label>
               <textarea
-                #about
-                rows="5"
+                #facts
+                id="about"
+                rows="4"
                 maxlength="1000"
-                aria-label="About you, one fact per line"
-                placeholder="One fact per line, for example&#10;I fly from Dublin&#10;I prefer prices in euros"
-                [value]="config()?.preferences?.join('\n') ?? ''"
+                placeholder="I fly from Dublin&#10;I prefer prices in euros"
+                [attr.aria-describedby]="describedBy('about')"
+                [attr.aria-invalid]="failure('about') ? true : null"
+                [value]="about()"
+                (input)="editAbout(facts.value)"
               ></textarea>
-            </li>
-            <li class="between">
-              <span class="hint">Stored on this PC and given to the local model.</span>
-              <button type="button" class="primary" (click)="describe(about.value)">Save</button>
+              <div class="between">
+                <p class="hint" id="about-hint">
+                  @if (described()) {
+                    <span class="warn">Not saved yet.</span>
+                  } @else {
+                    Stored on this PC and given to the local model.
+                  }
+                </p>
+                <button
+                  type="button"
+                  class="primary"
+                  aria-label="Save facts"
+                  [disabled]="!described()"
+                  (click)="describe()"
+                >
+                  Save
+                </button>
+              </div>
+              <ng-container
+                [ngTemplateOutlet]="failed"
+                [ngTemplateOutletContext]="{ $implicit: 'about' }"
+              />
             </li>
           </ul>
         </section>
         <section class="group">
-          <h2>Behaviour</h2>
+          <h2>Replies and motion</h2>
           <ul class="list">
-            <li>
-              <label class="between">
-                <span
-                  ><b>Start with Windows</b
-                  ><span class="hint">Ishara is ready as soon as you sign in.</span></span
-                >
-                <input
-                  #box
-                  type="checkbox"
-                  role="switch"
-                  [checked]="config()?.autostart"
-                  (change)="update({ autostart: box.checked })"
-                />
-              </label>
-            </li>
-            <li>
-              <label class="between">
-                <span
-                  ><b>Read replies aloud</b
-                  ><span class="hint"
-                    >Replies are shown as text. Turn on to also hear them.</span
-                  ></span
-                >
-                <input
-                  #box
-                  type="checkbox"
-                  role="switch"
-                  [checked]="config()?.read_aloud"
-                  (change)="update({ read_aloud: box.checked })"
-                />
-              </label>
-            </li>
-            <li>
-              <label class="between">
-                <span
-                  ><b>Reduce motion</b
-                  ><span class="hint"
-                    >Stills the orb and its text, whatever Windows is set to.</span
-                  ></span
-                >
-                <input
-                  #box
-                  type="checkbox"
-                  role="switch"
-                  [checked]="config()?.reduce_motion"
-                  (change)="update({ reduce_motion: box.checked })"
-                />
-              </label>
-            </li>
+            <ng-container
+              [ngTemplateOutlet]="flag"
+              [ngTemplateOutletContext]="{
+                $implicit: 'read_aloud',
+                label: 'Read replies aloud',
+                hint: 'Replies are shown as text. Turn on to also hear them.',
+              }"
+            />
+            <ng-container
+              [ngTemplateOutlet]="flag"
+              [ngTemplateOutletContext]="{
+                $implicit: 'reduce_motion',
+                label: 'Reduce motion',
+                hint: 'Stills the orb and its text, whatever Windows is set to.',
+              }"
+            />
           </ul>
         </section>
         <section class="group">
-          <h2>Coding</h2>
+          <h2>On this PC</h2>
           <ul class="list">
+            <ng-container
+              [ngTemplateOutlet]="flag"
+              [ngTemplateOutletContext]="{
+                $implicit: 'autostart',
+                label: 'Start with Windows',
+                hint: 'Ishara is ready as soon as you sign in.',
+              }"
+            />
             <li class="between">
-              <span
-                ><b>Coding folder</b
-                ><span class="hint"
-                  >{{ config()?.folder ?? 'Not chosen' }}. Coding tasks are sent to a cloud
-                  service.</span
-                ></span
-              >
-              <button type="button" (click)="chooseFolder()">Choose folder</button>
+              <div>
+                <span class="name">Coding folder</span>
+                <p class="hint">{{ config()?.folder ?? 'Not chosen.' }}</p>
+                <p class="hint warn">Coding tasks are sent to a cloud service.</p>
+                <ng-container
+                  [ngTemplateOutlet]="failed"
+                  [ngTemplateOutletContext]="{ $implicit: 'folder' }"
+                />
+              </div>
+              <button type="button" (click)="chooseFolder()">
+                {{ config()?.folder ? 'Change folder' : 'Choose folder' }}
+              </button>
             </li>
           </ul>
         </section>
-        <section class="group">
-          <h2>Shortcuts</h2>
-          <ul class="list">
-            <li class="between">
-              <span>Hold to talk</span><span><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>.</kbd></span>
-            </li>
-            <li class="between">
-              <span>Stop everything</span><span><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Esc</kbd></span>
-            </li>
-          </ul>
-        </section>
-        <p class="muted">
+        <p class="hint">
           Audio is never saved. While a protected game runs, nothing is read or controlled.
         </p>
       }
 
       @case ('setup') {
-        @if (health(); as status) {
-          <ul class="list">
-            <li class="between">
-              <span>Microphone</span
-              ><b [class.ok]="status.microphone" [class.bad]="!status.microphone">{{
-                status.microphone ? 'Ready' : 'Not found'
-              }}</b>
-            </li>
-            <li class="between">
-              <span>Ollama on 127.0.0.1</span
-              ><b [class.ok]="status.ollama" [class.bad]="!status.ollama">{{
-                status.ollama ? 'Running' : 'Not running'
-              }}</b>
-            </li>
-            <li class="between">
-              <span>Planner model {{ config()?.planner_model }}</span
-              ><b [class.ok]="status.planner" [class.bad]="!status.planner">{{
-                status.planner ? 'Ready' : 'Missing'
-              }}</b>
-            </li>
-            <li class="between">
-              <span>Speech model {{ config()?.speech_model }}</span
-              ><b [class.ok]="status.speech" [class.bad]="!status.speech">{{
-                status.speech ? 'Ready' : 'Missing'
-              }}</b>
-            </li>
-            <li class="between">
-              <span>Voice detector</span
-              ><b [class.ok]="status.voice_detector" [class.bad]="!status.voice_detector">{{
-                status.voice_detector ? 'Ready' : 'Missing'
-              }}</b>
-            </li>
-            <li class="between">
-              <span>Talk key Ctrl+Alt+Period</span
-              ><b [class.ok]="status.hotkey" [class.bad]="!status.hotkey">{{
-                status.hotkey ? 'Ready' : 'Taken by another app'
-              }}</b>
-            </li>
-          </ul>
-          <p class="muted">Speech models folder: {{ status.models_folder }}</p>
-          <p>Hold <b>Ctrl+Alt+Period</b>, say “open Firefox”, then release.</p>
-        } @else {
-          <p>Checking…</p>
-        }
-        <button type="button" (click)="open('setup')">Check again</button>
+        <section class="group">
+          <h2>What Ishara needs</h2>
+          <p class="hint">Hold Ctrl+Alt+Period, say “open Firefox”, then release.</p>
+          <ng-container
+            [ngTemplateOutlet]="failed"
+            [ngTemplateOutletContext]="{ $implicit: 'setup' }"
+          />
+          @if (health()) {
+            <ul class="list">
+              @for (check of checks(); track check.name) {
+                <li class="between">
+                  <span class="name">{{ check.name }}</span><b
+                    [class.ok]="check.good"
+                    [class.bad]="!check.good"
+                    >{{ check.result }}</b
+                  >
+                </li>
+              }
+            </ul>
+          }
+          <div class="between">
+            <p class="hint">
+              @if (health(); as status) {
+                Speech models folder: {{ status.models_folder }}
+              }
+            </p>
+            <button type="button" [disabled]="loading()" (click)="open('setup')">
+              {{ loading() ? 'Checking…' : 'Check again' }}
+            </button>
+          </div>
+        </section>
       }
     }
   </main>
