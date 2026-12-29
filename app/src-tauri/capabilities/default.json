@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Events only; everything else goes through typed commands",
+  "windows": ["orb", "panel"],
+  "permissions": ["core:event:default"]
+}
