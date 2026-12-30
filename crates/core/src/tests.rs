@@ -547,6 +547,8 @@ async fn a_result_worked_out_on_this_pc_is_answered_without_a_search_offer() {
     };
     let clock = Action::WorldClock {
         zone: "Asia/Tokyo".to_owned(),
+        time: String::new(),
+        from: String::new(),
     };
     let sum = Action::Calculate {
         expression: "18*24".to_owned(),

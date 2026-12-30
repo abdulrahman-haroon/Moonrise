@@ -110,6 +110,10 @@ pub enum Action {
     },
     WorldClock {
         zone: String,
+        #[serde(default)]
+        time: String,
+        #[serde(default)]
+        from: String,
     },
     ListApps {},
 }
@@ -200,7 +204,11 @@ impl Action {
             Self::CloseApp { name } => line(name),
             Self::Calculate { expression } => line(expression),
             Self::Countdown { date } => line(date),
-            Self::WorldClock { zone } => line(zone),
+            Self::WorldClock { zone, time, from } => [time, from]
+                .into_iter()
+                .filter(|value| !value.is_empty())
+                .try_for_each(|value| line(value))
+                .and_then(|()| line(zone)),
             Self::ExchangeRate { from, to, amount } => {
                 let code = |c: &str| c.len() == 3 && c.chars().all(|c| c.is_ascii_alphabetic());
                 if code(from) && code(to) && amount.replace(',', "").parse::<f64>().is_ok() {
@@ -287,7 +295,13 @@ impl Action {
             Self::CloseApp { name } => format!("Close {name}"),
             Self::Calculate { expression } => format!("Work out {expression}"),
             Self::Countdown { date } => format!("Count the days to {date}"),
-            Self::WorldClock { zone } => format!("Check the time in {zone}"),
+            Self::WorldClock { zone, time, .. } if time.is_empty() => {
+                format!("Check the time in {zone}")
+            }
+            Self::WorldClock { zone, time, from } => {
+                let from = if from.is_empty() { "here" } else { from };
+                format!("Convert {time} from {from} to {zone}")
+            }
             Self::ListApps {} => "Check which apps are installed".to_owned(),
             Self::OpenResult { number } => format!("Open result {number}"),
             Self::ReadResult { number } => format!("Read result {number}"),

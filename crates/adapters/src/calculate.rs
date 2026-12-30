@@ -1,4 +1,4 @@
-use jiff::civil::Date;
+use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use moonrise_domain::action::Action;
@@ -17,7 +17,8 @@ pub fn calculate(action: &Action) -> Result<Response, String> {
     let text = match action {
         Action::Calculate { expression } => sum(expression)?,
         Action::Countdown { date } => countdown(date, now()?.date())?,
-        Action::WorldClock { zone } => world_clock(zone, &now()?)?,
+        Action::WorldClock { zone, time, .. } if time.is_empty() => world_clock(zone, &now()?)?,
+        Action::WorldClock { zone, time, from } => convert(time, from, zone, &now()?)?,
         _ => return Err("That cannot be worked out on this PC".to_owned()),
     };
     Ok(Response::Found {
@@ -78,11 +79,43 @@ fn countdown(text: &str, today: Date) -> Result<String, String> {
     ))
 }
 
-fn world_clock(zone: &str, here: &ZonedDateTime) -> Result<String, String> {
-    let zone = TimeZone::get(&zone.trim().replace(' ', "_"))
+fn named(zone: &str) -> Result<TimeZone, String> {
+    TimeZone::get(&zone.trim().replace(' ', "_"))
         .ok()
         .filter(|zone| !zone.is_unknown())
-        .ok_or("That time zone is not known. Use an IANA name such as Asia/Tokyo")?;
+        .ok_or_else(|| {
+            "That time zone is not known. Use an IANA name such as Asia/Tokyo".to_owned()
+        })
+}
+
+fn convert(time: &str, from: &str, to: &str, here: &ZonedDateTime) -> Result<String, String> {
+    const UNCLEAR: &str = "That is not a time. Use HH:MM on the 24 hour clock";
+    let time: Time = time.trim().parse().map_err(|_| UNCLEAR)?;
+    let from = if from.is_empty() {
+        here.time_zone().clone()
+    } else {
+        named(from)?
+    };
+    let start = here
+        .with_time_zone(from)
+        .with()
+        .time(time)
+        .build()
+        .map_err(|_| UNCLEAR)?;
+    let end = start.with_time_zone(named(to)?);
+    let said = |moment: &ZonedDateTime| {
+        format!(
+            "{} on {} in {}",
+            moment.strftime(CLOCK),
+            moment.strftime(FULL_DATE),
+            moment.time_zone().iana_name().unwrap_or("this PC's zone")
+        )
+    };
+    Ok(format!("{} is {}.", said(&start), said(&end)))
+}
+
+fn world_clock(zone: &str, here: &ZonedDateTime) -> Result<String, String> {
+    let zone = named(zone)?;
     let there = here.with_time_zone(zone);
     let minutes = (there.offset().seconds() - here.offset().seconds()) / 60;
     let size = minutes.abs();
@@ -489,6 +522,15 @@ mod tests {
     }
 
     #[test]
+    fn a_time_is_converted_between_two_places() {
+        let here = riyadh("2026-12-30T12:00:00Z");
+        let text = convert("22:00", "America/New_York", "Europe/Dublin", &here).unwrap_or_default();
+        assert!(text.starts_with("22:00 (10:00 PM) on Wednesday"), "{text}");
+        assert!(text.contains("is 03:00 (3:00 AM) on Thursday"), "{text}");
+        assert!(convert("late", "", "Europe/Dublin", &here).is_err());
+    }
+
+    #[test]
     fn tokyo_time_is_compared_with_this_pc() {
         assert_eq!(
             world_clock("Asia/Tokyo", &riyadh("2026-12-30T15:30:00Z")).as_deref(),
@@ -533,6 +575,8 @@ mod tests {
             },
             Action::WorldClock {
                 zone: "Asia/Tokyo".to_owned(),
+                time: String::new(),
+                from: String::new(),
             },
         ] {
             let Ok(Response::Found { source, links, .. }) = calculate(&action) else {

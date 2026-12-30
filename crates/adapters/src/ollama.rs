@@ -193,8 +193,15 @@ fn tools() -> Value {
         ),
         tool(
             "world_clock",
-            "The time and date now in another place",
-            &[("zone", "Its IANA time zone, such as Asia/Tokyo")]
+            "The time and date now in another place, or what a given time in one place is in another. Always use it for time differences",
+            &[
+                ("zone", "IANA time zone wanted, such as Asia/Tokyo"),
+                (
+                    "time",
+                    "HH:MM on the 24 hour clock to convert, or empty for the time now"
+                ),
+                ("from", "IANA time zone that time is in, or empty")
+            ]
         ),
         tool(
             "list_apps",

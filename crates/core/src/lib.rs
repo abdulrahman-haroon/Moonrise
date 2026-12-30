@@ -923,7 +923,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             }) => {
                 self.log(&job.goal, Some(&action), &tier, "done");
                 job.found(&action, &text, links);
-                if !job.sources.contains(&source) {
+                if action.online() && !job.sources.contains(&source) {
                     job.sources.push(source);
                 }
                 job.private |= matches!(
