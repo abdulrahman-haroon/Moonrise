@@ -14,7 +14,7 @@ const MAX_SECONDS: u32 = 60;
 const VAD_MODEL: &str = "ggml-silero-v6.2.0.bin";
 const FRAME: usize = RATE as usize * 30 / 1000;
 const LEAD: usize = RATE as usize * 3 / 10;
-const PAUSE: usize = RATE as usize * 6 / 10;
+const PAUSE: usize = RATE as usize * 9 / 10;
 const LONGEST: usize = RATE as usize * 15;
 const SHORTEST: usize = RATE as usize * 2 / 10;
 const SHORT_CONTEXT: i32 = 768;
@@ -342,7 +342,7 @@ mod tests {
         let finished = segmenter.push(&tone(1.0, 0.001));
         assert!(!segmenter.talking());
         assert_eq!(finished.len(), 1);
-        assert!(finished[0].len() <= RATE as usize * 21 / 10);
+        assert!(finished[0].len() <= RATE as usize * 24 / 10);
         assert!(segmenter.push(&tone(0.1, 0.2)).is_empty());
         assert!(segmenter.push(&tone(1.0, 0.001)).is_empty());
     }

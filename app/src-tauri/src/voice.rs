@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use moonrise_adapters::speech::{Recorder, Segmenter, Transcriber, loudness, wake_hint};
 use moonrise_core::{Orb, View};
-use moonrise_domain::router::{Control, Route, route, wake};
+use moonrise_domain::router::{Control, Route, route, trails_off, wake};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
@@ -94,6 +94,7 @@ struct Listener {
     muted: bool,
     speaking: bool,
     attending: Option<Instant>,
+    half: Option<String>,
     shown: View,
 }
 
@@ -145,6 +146,7 @@ impl Listener {
                 match Recorder::start(&self.microphone, move |level| mic(&window, true, level)) {
                     Ok(recorder) => {
                         self.attend(false);
+                        self.half = None;
                         self.recording = Some((recorder, seen));
                         self.engine.send(Command::Listen);
                         mic(&self.app, true, 0.0);
@@ -185,7 +187,7 @@ impl Listener {
             Some(rest) => rest,
             None if self.attending.is_some() && !busy => {
                 let answer = matches!(route(&text), Route::Control(_));
-                if !answer && text.split_whitespace().count() < 2 {
+                if !answer && self.half.is_none() && text.split_whitespace().count() < 2 {
                     return;
                 }
                 text
@@ -193,6 +195,15 @@ impl Listener {
             None => return,
         };
         if said.is_empty() {
+            self.attend(true);
+            return;
+        }
+        let said = match self.half.take() {
+            Some(half) => format!("{half} {said}"),
+            None => said,
+        };
+        if let Some(half) = trails_off(&said) {
+            self.half = Some(half.to_owned());
             self.attend(true);
             return;
         }
@@ -261,6 +272,9 @@ impl Listener {
         let talking = self.ears.as_ref().is_some_and(|(_, s)| s.talking());
         if !talking && self.attending.is_some_and(|until| Instant::now() > until) {
             self.attend(false);
+            if let Some(text) = self.half.take() {
+                self.engine.send(Command::Heard { text, seen: None });
+            }
         }
     }
 }
@@ -283,6 +297,7 @@ pub fn start(app: AppHandle, engine: Handle, folder: PathBuf, model: String) -> 
             muted: false,
             speaking: false,
             attending: None,
+            half: None,
             shown: View::default(),
         };
         loop {

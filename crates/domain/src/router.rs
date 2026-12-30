@@ -378,6 +378,11 @@ pub fn route(heard: &str) -> Route {
     command(&text).map_or(Route::Plan, Route::Action)
 }
 
+pub fn trails_off(said: &str) -> Option<&str> {
+    let said = said.trim_end();
+    (said.ends_with("...") || said.ends_with('…')).then(|| said.trim_end_matches(['.', '…']))
+}
+
 pub fn plain(name: &str) -> String {
     let mut depth = 0_usize;
     let kept: String = name
@@ -731,6 +736,16 @@ mod tests {
             assert!(is_certain(query, names[found]), "{query}");
         }
         assert!(rank("that app", &names).is_empty());
+    }
+
+    #[test]
+    fn only_a_sentence_that_trails_off_is_waited_for() {
+        assert_eq!(
+            trails_off("what time is it if..."),
+            Some("what time is it if")
+        );
+        assert_eq!(trails_off("and then… "), Some("and then"));
+        assert_eq!(trails_off("what time is it."), None);
     }
 
     #[test]
