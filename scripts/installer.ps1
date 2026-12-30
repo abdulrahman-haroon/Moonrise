@@ -8,6 +8,7 @@ function Invoke-Step {
 }
 
 Set-Location $repo
+$env:CARGO_ENCODED_RUSTFLAGS = @("--remap-path-prefix=$env:USERPROFILE=user", "--remap-path-prefix=$repo=moonrise") -join [char]0x1f
 Invoke-Step cargo build --release --locked -p moonrise-executor
 New-Item -ItemType Directory -Force app\src-tauri\binaries | Out-Null
 Copy-Item target\release\moonrise-executor.exe app\src-tauri\binaries\moonrise-executor-x86_64-pc-windows-msvc.exe
