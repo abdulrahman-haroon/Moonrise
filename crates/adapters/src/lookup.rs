@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
@@ -5,7 +6,7 @@ use ishara_domain::action::{Action, host};
 use ishara_domain::policy::is_bank;
 use ishara_domain::wire::{Link, Response};
 use reqwest::header::{CONTENT_TYPE, LOCATION};
-use reqwest::{ClientBuilder, Url, redirect};
+use reqwest::{ClientBuilder, StatusCode, Url, redirect};
 use serde_json::Value;
 
 const RATES: &str = "https://api.frankfurter.dev/v2/rate/";
@@ -19,6 +20,25 @@ const MIN_PAGE_CHARS: usize = 200;
 const MAX_DOWNLOAD: usize = 2_000_000;
 const MAX_HOPS: usize = 4;
 const DAYS: usize = 7;
+const MAX_PASSAGE: usize = 400;
+const MAX_PASSAGES: usize = 6;
+const MIN_PASSAGE: usize = 160;
+const TITLE_CREDIT: f64 = 0.9;
+const TITLE_BOOST: f64 = 0.8;
+const FIGURE_BOOST: f64 = 1.3;
+const PAUSE: Duration = Duration::from_secs(1);
+const FIGURE_SPAN: usize = 8;
+const PASSAGES: &str = "From Wikipedia, which may be out of date. Only the passages closest to the search are here; read_result gives a full article.";
+const BUSY: &str = "Wikipedia is too busy to search right now";
+const LIMITED: &str = "That service needs a minute before it can be asked again";
+const NOTHING: &str = "Wikipedia had nothing on that";
+const CITATION: [&str; 5] = ["Retrieved", "ISBN", "doi:", "Archived from", "v t e "];
+const COMMON: [&str; 45] = [
+    "a", "an", "and", "are", "at", "away", "be", "by", "did", "do", "does", "far", "for", "from",
+    "had", "has", "have", "how", "in", "is", "it", "its", "long", "many", "much", "of", "on", "or",
+    "s", "than", "that", "the", "there", "to", "was", "were", "what", "when", "where", "which",
+    "who", "whom", "whose", "why", "with",
+];
 const HEADLINES: &str = "Recent headlines, newest first. They cannot be read in the background: to tell the user more about one, use open_result, then its text is shown on the screen.";
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -40,13 +60,17 @@ async fn get<V: AsRef<str>>(base: &str, query: &[(&str, V)]) -> Result<String, S
         let pairs = query.iter().map(|(key, value)| (*key, value.as_ref()));
         address.query_pairs_mut().extend_pairs(pairs);
     }
-    client()
+    let reply = client()
         .build()
         .map_err(failed)?
         .get(address)
         .send()
         .await
-        .map_err(failed)?
+        .map_err(failed)?;
+    if reply.status() == StatusCode::TOO_MANY_REQUESTS {
+        return Err(LIMITED.to_owned());
+    }
+    reply
         .error_for_status()
         .map_err(failed)?
         .text()
@@ -62,8 +86,12 @@ fn found(text: &str, source: String, mut links: Vec<Link>) -> Response {
     for link in &mut links {
         link.title = link.title.replace('<', "‹").replace(char::is_control, "");
     }
+    let mut text = text.replace('<', "‹");
+    if let Some((end, _)) = text.char_indices().nth(MAX_CHARS) {
+        text.truncate(text[..end].rfind(' ').unwrap_or(end));
+    }
     Response::Found {
-        text: text.replace('<', "‹").chars().take(MAX_CHARS).collect(),
+        text,
         source,
         links,
     }
@@ -401,52 +429,249 @@ fn article(title: &str) -> Option<Url> {
     Some(address)
 }
 
-fn encyclopedia(reply: &str) -> Result<Response, String> {
-    let reply = json(reply)?;
-    let mut pages: Vec<&Value> = reply["query"]["pages"]
-        .as_object()
-        .map(|pages| pages.values().collect())
-        .unwrap_or_default();
-    pages.sort_by_key(|page| page["index"].as_u64());
-    let title = pages
-        .first()
-        .and_then(|page| page["title"].as_str())
-        .ok_or("Wikipedia had nothing on that")?;
-    let (extracts, links): (Vec<_>, Vec<_>) = pages
-        .iter()
-        .filter_map(|page| {
-            let title = page["title"].as_str()?;
-            let extract: String = page["extract"].as_str()?.chars().take(900).collect();
-            let link = Link {
-                title: format!("Wikipedia: {title}"),
-                url: article(title)?.to_string(),
-                readable: true,
-            };
-            Some((format!("{title}: {extract}"), link))
+fn keywords(query: &str) -> Vec<&str> {
+    let mut kept: Vec<&str> = Vec::new();
+    for word in query.split_whitespace() {
+        let word = word.trim_matches(|c: char| c.is_ascii_punctuation() && !"+#".contains(c));
+        if !word.is_empty()
+            && !kept.contains(&word)
+            && !COMMON.contains(&word.to_lowercase().as_str())
+        {
+            kept.push(word);
+        }
+    }
+    if kept.is_empty() {
+        kept.push(query);
+    }
+    kept
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty() && !COMMON.contains(word))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn stem(word: &str) -> &str {
+    match word.char_indices().rev().nth(1) {
+        Some((end, _)) if end > 4 => &word[..end],
+        _ => word,
+    }
+}
+
+fn mentions(words: &[String], term: &str) -> bool {
+    words.iter().any(|word| word.starts_with(term))
+}
+
+fn citation(passage: &str) -> bool {
+    CITATION.iter().any(|mark| passage.contains(mark))
+        || passage.split(' ').any(|word| {
+            word.strip_suffix(").").is_some_and(|word| {
+                let digits = word.trim_start_matches('(');
+                digits.len() == 4 && digits.bytes().all(|b| b.is_ascii_digit())
+            })
         })
-        .unzip();
+}
+
+fn passages(text: &str) -> Vec<String> {
+    let mut passages = Vec::new();
+    let mut passage = String::new();
+    for word in text.split_whitespace() {
+        if !passage.is_empty() {
+            passage.push(' ');
+        }
+        passage.push_str(word);
+        let full =
+            passage.len() > MIN_PASSAGE && word.ends_with('.') || passage.len() > MAX_PASSAGE;
+        if full {
+            passages.push(std::mem::take(&mut passage));
+        }
+    }
+    if !passage.is_empty() {
+        passages.push(passage);
+    }
+    let mut opening = true;
+    passages.retain(|p| std::mem::take(&mut opening) || !citation(p));
+    passages
+}
+
+fn articles(replies: &[Value]) -> Vec<(&str, Vec<String>)> {
+    let mut articles: Vec<(&str, Vec<String>)> = Vec::new();
+    for reply in replies {
+        let mut pages: Vec<&Value> = reply["query"]["pages"]
+            .as_object()
+            .map(|pages| pages.values().collect())
+            .unwrap_or_default();
+        pages.sort_by_key(|page| page["index"].as_u64());
+        for page in pages {
+            let content = &page["cirrusdoc"][0]["source"];
+            let text = content["text"].as_str().or(page["extract"].as_str());
+            if let (Some(title), Some(text)) = (page["title"].as_str(), text)
+                && !articles.iter().any(|(known, _)| *known == title)
+            {
+                let boxes = content["auxiliary_text"].as_array().into_iter().flatten();
+                let texts = [text].into_iter().chain(boxes.filter_map(Value::as_str));
+                articles.push((title, texts.flat_map(passages).collect()));
+            }
+        }
+    }
+    articles
+}
+
+fn closest(query: &str, articles: &[(&str, Vec<String>)]) -> Vec<(usize, usize)> {
+    let asked = words(query);
+    let mut terms: Vec<&str> = asked.iter().map(|word| stem(word)).collect();
+    terms.sort_unstable();
+    terms.dedup();
+    let split: Vec<Vec<Vec<String>>> = articles
+        .iter()
+        .map(|(_, passages)| passages.iter().map(|p| words(p)).collect())
+        .collect();
+    let total = split.iter().flatten().count() as f64;
+    let weights: Vec<(&str, f64)> = terms
+        .into_iter()
+        .map(|term| {
+            let hits = split.iter().flatten().filter(|p| mentions(p, term)).count();
+            (term, (1.0 + total / (1.0 + hits as f64)).ln())
+        })
+        .collect();
+    let mut ranked: Vec<(f64, usize, usize)> = Vec::new();
+    for (a, ((title, _), passages)) in articles.iter().zip(&split).enumerate() {
+        let title = words(title);
+        let named = |word: &&String| weights.iter().any(|(term, _)| word.starts_with(term));
+        let fit = title.iter().filter(named).count() as f64 / title.len().max(1) as f64;
+        for (p, passage) in passages.iter().enumerate() {
+            let score: f64 = weights
+                .iter()
+                .map(|(term, weight)| {
+                    if mentions(passage, term) {
+                        *weight
+                    } else if mentions(&title, term) {
+                        weight * TITLE_CREDIT
+                    } else {
+                        0.0
+                    }
+                })
+                .sum();
+            let measured = passage.windows(FIGURE_SPAN).any(|span| {
+                span.iter()
+                    .any(|w| w.starts_with(|c: char| c.is_ascii_digit()))
+                    && weights
+                        .iter()
+                        .any(|(term, _)| !mentions(&title, term) && mentions(span, term))
+            });
+            let boost = if measured { FIGURE_BOOST } else { 1.0 };
+            ranked.push((score * boost * (1.0 + TITLE_BOOST * fit * fit), a, p));
+        }
+    }
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+    ranked.truncate(MAX_PASSAGES);
+    ranked.into_iter().map(|(_, a, p)| (a, p)).collect()
+}
+
+fn encyclopedia(query: &str, replies: &[Value]) -> Result<Response, String> {
+    let articles = articles(replies);
+    let mut chosen: Vec<(usize, Vec<usize>)> = Vec::new();
+    for (article, passage) in closest(query, &articles) {
+        match chosen.iter_mut().find(|(known, _)| *known == article) {
+            Some((_, picked)) => picked.push(passage),
+            None => chosen.push((article, vec![passage])),
+        }
+    }
+    if !articles.is_empty() && !chosen.iter().any(|(known, _)| *known == 0) {
+        chosen.push((0, Vec::new()));
+    }
+    let asked = words(query);
+    let subject = |article: usize| {
+        let title = words(articles[article].0);
+        !title.is_empty()
+            && title
+                .iter()
+                .all(|word| asked.iter().any(|said| stem(said) == stem(word)))
+    };
+    chosen.sort_by_key(|(article, picked)| (!subject(*article), Reverse(picked.len())));
+    if chosen.is_empty() {
+        return Err(NOTHING.to_owned());
+    }
+    let mut texts = Vec::new();
+    let mut links = Vec::new();
+    for (rank, (index, picked)) in chosen.iter().enumerate() {
+        let (title, passages) = &articles[*index];
+        let opening = if rank == 0 { 0..2 } else { 0..1 };
+        let rest = picked.iter().copied().filter(|p| !opening.contains(p));
+        let shown: Vec<&str> = opening
+            .clone()
+            .chain(rest)
+            .filter_map(|p| passages.get(p).map(String::as_str))
+            .collect();
+        texts.push(format!("{title}: {}", shown.join(" … ")));
+        links.push(Link {
+            title: format!("Wikipedia: {title}"),
+            url: article(title).ok_or(NOTHING)?.to_string(),
+            readable: true,
+        });
+    }
+    let titles: Vec<&str> = chosen.iter().map(|(index, _)| articles[*index].0).collect();
     Ok(found(
-        &format!(
-            "From Wikipedia, which may be out of date. Only the openings are here; read_result gives a full article.\n{}",
-            extracts.join("\n")
-        ),
-        format!("Wikipedia, {title}"),
+        &format!("{PASSAGES}\n{}", texts.join("\n")),
+        format!("Wikipedia, {}", titles.join("; ")),
         links,
     ))
 }
 
-async fn wikipedia(query: &str) -> Result<Response, String> {
+fn searched(reply: &str) -> Result<Value, String> {
+    let reply = json(reply)?;
+    match reply["error"]["code"].as_str() {
+        None => Ok(reply),
+        Some("ratelimited") => Err(LIMITED.to_owned()),
+        Some(code) if code.contains("too-busy") => Err(BUSY.to_owned()),
+        Some(_) => Err("Wikipedia could not run that search".to_owned()),
+    }
+}
+
+async fn search(query: &str, profile: &str) -> Result<Value, String> {
     let pairs = [
         ("action", "query"),
         ("format", "json"),
         ("generator", "search"),
         ("gsrsearch", query),
+        ("gsrqiprofile", profile),
         ("gsrlimit", "3"),
-        ("prop", "extracts"),
+        ("prop", "cirrusdoc|extracts"),
+        ("cdincludes", "text|auxiliary_text"),
         ("exintro", "1"),
         ("explaintext", "1"),
     ];
-    encyclopedia(&get(WIKIPEDIA, &pairs).await?)
+    searched(&get(WIKIPEDIA, &pairs).await?)
+}
+
+fn answered(query: &str, replies: [Result<Value, String>; 2]) -> Result<Response, String> {
+    let mut failure = None;
+    let mut read = Vec::new();
+    for reply in replies {
+        match reply {
+            Ok(reply) => read.push(reply),
+            Err(reason) => failure = Some(reason),
+        }
+    }
+    encyclopedia(query, &read).map_err(|nothing| failure.unwrap_or(nothing))
+}
+
+async fn wikipedia(query: &str) -> Result<Response, String> {
+    let keywords = keywords(query);
+    let (every, any) = (keywords.join(" "), keywords.join(" OR "));
+    let mut exact = search(&every, "engine_autoselect").await;
+    let wide = search(&any, "classic").await;
+    if [&exact, &wide]
+        .iter()
+        .all(|r| r.as_ref().is_err_and(|e| e == BUSY))
+    {
+        tokio::time::sleep(PAUSE).await;
+        exact = search(&every, "engine_autoselect").await;
+    }
+    answered(query, [exact, wide])
 }
 
 fn answers(reply: &str) -> Result<Response, String> {
@@ -677,17 +902,136 @@ mod tests {
         assert!(forecast("x", "{}").is_err());
     }
 
+    fn page(title: &str, text: &str, boxes: &[&str]) -> Value {
+        serde_json::json!({
+            "title": title,
+            "cirrusdoc": [{ "source": { "text": text, "auxiliary_text": boxes } }]
+        })
+    }
+
+    fn reply(pages: &[Value]) -> Value {
+        let pages: serde_json::Map<String, Value> = pages
+            .iter()
+            .enumerate()
+            .map(|(i, page)| {
+                let mut page = page.clone();
+                page["index"] = (i + 1).into();
+                ((pages.len() - i).to_string(), page)
+            })
+            .collect();
+        serde_json::json!({ "query": { "pages": pages } })
+    }
+
     #[test]
-    fn an_article_is_named_as_the_source() {
-        let reply = r#"{"query":{"pages":{"2":{"index":2,"title":"B c","extract":"second"},"1":{"index":1,"title":"A","extract":"first"}}}}"#;
-        let (text, source, links) = parts(encyclopedia(reply));
-        assert!(text.ends_with("\nA: first\nB c: second"));
-        assert!(!text.contains("https://"));
-        assert_eq!(links.len(), 2);
-        assert_eq!(links[1].title, "Wikipedia: B c");
-        assert_eq!(links[1].url, "https://en.wikipedia.org/wiki/B_c");
-        assert_eq!(source, "Wikipedia, A");
-        assert!(encyclopedia("{}").is_err());
+    fn every_way_of_asking_the_distance_to_mars_finds_the_figure() {
+        let mars = page(
+            "Mars",
+            "Mars is the fourth planet from the Sun. It is also known as the \"Red Planet\", for its orange-red appearance. Mars is a desert-like rocky planet with a tenuous atmosphere that is primarily carbon dioxide (CO2). The solar day (or sol) on Mars is only slightly longer than an Earth day: 24 hours, 39 minutes, and 35.244 seconds. A Martian year is equal to 1.8809 Earth years, or 1 year, 320 days, and 18.2 hours.",
+            &[],
+        );
+        let history = "Astronomers have studied this orbit for centuries. ".repeat(20);
+        let orbit = page(
+            "Orbit of Mars",
+            &format!(
+                "{history}Mars has an orbit with a semimajor axis of 1.524 astronomical units (228 million km) (12.673 light minutes), and an eccentricity of 0.0934. The planet orbits the Sun in 687 days and travels 9.55 AU in doing so, making the average orbital speed 24 km/s. The eccentricity is greater than that of any other planet except Mercury, and this causes a large difference between the aphelion and perihelion distances. Mars comes closer to Earth more than any other planet except Venus at its nearest—56 million km is the closest distance between Mars and Earth, whereas the closest Venus comes to Earth is 40 million km."
+            ),
+            &["Closest approach to Earth 0.3727 55.76 Farthest distance from Earth 2.675 400.2"],
+        );
+        let replies = [reply(&[mars, orbit])];
+        for query in [
+            "distance from Earth to Mars",
+            "distance to Mars",
+            "distance from Earth to Mars how far away is Mars",
+        ] {
+            let (text, source, links) = parts(encyclopedia(query, &replies));
+            assert!(
+                text.contains("56 million km is the closest"),
+                "{query}: {text}"
+            );
+            assert!(text.contains("may be out of date"));
+            assert!(source.contains("Orbit of Mars"), "{query}: {source}");
+            assert!(links.iter().all(|link| link.readable));
+        }
+        assert_eq!(
+            keywords("distance from Earth to Mars, how far away is Mars?"),
+            ["distance", "Earth", "Mars"]
+        );
+    }
+
+    #[test]
+    fn the_best_match_stays_even_when_other_articles_say_more() {
+        let history = page(
+            "History of the telephone",
+            "Alexander Graham Bell was awarded the first patent (1876).",
+            &[],
+        );
+        let claims = "Many people invented a telephone, and who invented the telephone first is disputed by those who invented others. ".repeat(20);
+        let others = page("Telephone claims", &claims, &[]);
+        let replies = [reply(&[history, others])];
+        let (text, _, _) = parts(encyclopedia("who invented the telephone", &replies));
+        assert!(text.contains("Alexander Graham Bell"), "{text}");
+    }
+
+    #[test]
+    fn a_long_text_is_never_cut_inside_a_number() {
+        let text = format!("{} 1,234,567 people", "x".repeat(MAX_CHARS - 5));
+        let (cut, _, _) = parts(Ok(found(&text, String::new(), Vec::new())));
+        assert!(!cut.contains('1'));
+    }
+
+    #[test]
+    fn a_busy_search_is_not_reported_as_nothing_found() {
+        let busy = r#"{"error":{"code":"cirrussearch-too-busy-error","info":"Search is currently too busy. Please try again later."}}"#;
+        let failed = || searched(busy);
+        assert_eq!(failed().unwrap_err(), BUSY);
+        assert_ne!(
+            searched(r#"{"error":{"code":"badvalue"}}"#).unwrap_err(),
+            BUSY
+        );
+        let empty = || searched(r#"{"batchcomplete":""}"#);
+        let reason = |replies| answered("Mars", replies).unwrap_err();
+        assert_eq!(reason([failed(), failed()]), BUSY);
+        assert_eq!(reason([empty(), failed()]), BUSY);
+        assert_eq!(reason([empty(), empty()]), NOTHING);
+        let good = Ok(reply(&[page("Mars", "A planet.", &[])]));
+        assert!(answered("Mars", [failed(), good]).is_ok());
+    }
+
+    #[test]
+    fn a_figure_in_the_info_box_is_found_and_citations_are_not() {
+        let ghent = page(
+            "Ghent",
+            "Ghent is a city and a municipality in the East Flanders province of the Flemish Region of Belgium. It is the capital and largest city of the province and the third largest in the country. Smith, J. (2011). Population and housing in Ghent. \"Population of Ghent 2011\". Retrieved 22 August 2026.",
+            &[
+                "Area • Total 157.77 km2 Population (2022-01-01) • Total 265,086 <b> • Density 1,680.2/km2",
+            ],
+        );
+        let (text, source, _) = parts(encyclopedia("population of Ghent", &[reply(&[ghent])]));
+        assert!(text.contains("265,086 ‹b>"), "{text}");
+        assert!(!text.contains("Retrieved"), "{text}");
+        assert_eq!(source, "Wikipedia, Ghent");
+    }
+
+    #[test]
+    fn an_article_without_its_full_text_falls_back_to_the_opening() {
+        let bare = serde_json::json!({ "title": "B c", "extract": "second" });
+        let replies = [reply(std::slice::from_ref(&bare)), reply(&[bare])];
+        let (text, _, links) = parts(encyclopedia("b", &replies));
+        assert!(text.ends_with("\nB c: second"));
+        assert_eq!(
+            links,
+            [Link {
+                title: "Wikipedia: B c".to_owned(),
+                url: "https://en.wikipedia.org/wiki/B_c".to_owned(),
+                readable: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn search_words_keep_names_and_drop_operators() {
+        assert_eq!(keywords("who made \"C++\" -fast"), ["made", "C++", "fast"]);
+        assert_eq!(keywords("the who"), ["the who"]);
     }
 
     #[test]
