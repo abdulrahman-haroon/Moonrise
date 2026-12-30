@@ -25,7 +25,7 @@ No account. No API keys. No cloud AI.
 
 Moonrise checks both forecasts and both exchange rates, then gives you one answer with its sources.
 
-| | |
+| You get | What it means |
 |---|---|
 | 🎙️ **Talk to it** | Hold a key, or give it a name like “Nova” and just call it. |
 | 🧠 **Local AI** | Your speech is understood and planned on your own PC. |
