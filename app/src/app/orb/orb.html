@@ -39,9 +39,7 @@
     </div>
     <p class="note">Or hold Ctrl+Alt+Period and say “confirm”.</p>
   }
-  @if (view().leaves_pc !== null) {
-    <p class="where" [class.out]="view().leaves_pc">
-      {{ view().leaves_pc ? 'Leaves this PC' : 'On this PC' }}
-    </p>
+  @if (view().leaves_pc) {
+    <p class="where">Leaves this PC</p>
   }
 </section>

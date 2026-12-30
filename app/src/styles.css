@@ -193,29 +193,18 @@ body.overlay {
   font-size: 12px;
   font-weight: 600;
 }
-.say::before {
-  content: '';
-  position: absolute;
-  inset: 22px 32px;
-  z-index: -1;
-  border-radius: 40px;
-  background: #061434f2;
-  filter: blur(11px);
-}
-
-.say:not(:has(.line:not(:empty)))::before {
-  display: none;
-}
-
 .say {
   position: fixed;
   left: 50%;
   top: 126px;
-  width: min(500px, calc(100vw - 20px));
+  width: min(460px, calc(100vw - 32px));
   max-height: calc(100vh - 152px);
-  overflow: hidden;
+  overflow: hidden auto;
   translate: -50% 0;
-  padding: 22px 48px;
+  padding: 16px 24px;
+  border-radius: 20px;
+  background: #061434f2;
+  box-shadow: 0 6px 18px #06143466;
   text-align: center;
   color: #fff;
   visibility: hidden;
@@ -296,8 +285,6 @@ body.overlay {
   font-size: 12px;
   font-weight: 600;
   margin-top: 10px;
-}
-.where.out {
   color: var(--warn);
 }
 
