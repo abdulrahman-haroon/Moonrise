@@ -24,6 +24,8 @@ pub enum Outcome {
 }
 
 pub trait Planner: Send {
+    fn warm(&mut self) {}
+
     fn clock(&self) -> String;
 
     fn next(

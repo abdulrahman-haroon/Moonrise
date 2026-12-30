@@ -16,7 +16,6 @@ import { OrbRenderer } from './renderer';
 
 const IDLE_HEIGHT = 190;
 const OVERLAY_TOP = 134;
-const BUBBLE_TEXT = 150;
 const MARGIN = 40;
 const COLLAPSE_MS = 450;
 const READING_MS = 75;
@@ -53,19 +52,25 @@ export class Orb {
   private readonly active = computed(
     () => this.attending() || (this.state() !== 'idle' && this.state() !== 'muted'),
   );
+  private readonly line = computed(() => {
+    const view = this.view();
+    return (this.state() === 'executing' && view.steps[view.at]) || view.line;
+  });
   protected readonly card = computed(() => {
     const view = this.view();
     switch (this.state()) {
       case 'confirm':
       case 'error':
         return true;
-      case 'replying':
-        return view.choices.length > 0 || !!view.note || view.line.length > BUBBLE_TEXT;
-      default:
+      case 'idle':
+      case 'muted':
+      case 'listening':
         return view.choices.length > 0;
+      default:
+        return !!this.line() || !!view.note || view.choices.length > 0;
     }
   });
-  protected readonly words = computed(() => this.view().line.split(' '));
+  protected readonly words = computed(() => this.line().split(' '));
 
   private linger?: ReturnType<typeof setTimeout>;
   private shrink?: ReturnType<typeof setTimeout>;

@@ -34,7 +34,6 @@ const MIN_CONTEXT: usize = 4_000;
 const REMEMBERED: Duration = Duration::from_secs(600);
 const RESULTS: &str = "\nNumbered results:\n";
 const MAX_ACTIONS_PER_MINUTE: usize = 30;
-const BUBBLE_TEXT: usize = 150;
 const LOOKS: usize = 3;
 const MAX_FOUND: usize = 3000;
 const UNSEEN: &str = "Not done: that address was in no result, so it may not exist. For an earlier result use open_result or read_result with its number, otherwise search.";
@@ -311,7 +310,6 @@ pub struct Engine<P, E, A> {
     waiting: Option<Waiting>,
     question: u64,
     recent: VecDeque<Instant>,
-    said: Option<String>,
     memory: Option<Memory>,
     asked: bool,
     show: Box<dyn Fn(View) + Send>,
@@ -373,19 +371,6 @@ fn changes_screen(action: &Action) -> bool {
     )
 }
 
-fn words(view: &View) -> Option<String> {
-    match view.state {
-        Orb::Listening | Orb::Idle | Orb::Muted => None,
-        Orb::Replying if view.line.len() > BUBBLE_TEXT || view.note.is_some() => None,
-        Orb::Executing => view
-            .steps
-            .get(view.at)
-            .cloned()
-            .or_else(|| view.note.clone()),
-        _ => Some(view.line.clone()),
-    }
-}
-
 fn choose(action: Action, chosen: String) -> Action {
     match action {
         Action::OpenApp { .. } => Action::OpenApp { name: chosen },
@@ -414,7 +399,6 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             waiting: None,
             question: 0,
             recent: VecDeque::new(),
-            said: None,
             memory: None,
             asked: false,
             show: Box::new(show),
@@ -452,14 +436,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
     }
 
     fn show(&mut self, view: View) {
-        self.said = words(&view);
         (self.show)(view);
-    }
-
-    async fn speak(&mut self) {
-        if let Some(text) = self.said.take() {
-            let _ = self.executor.send(Request::Say { text }).await;
-        }
     }
 
     fn log(&mut self, heard: &str, action: Option<&Action>, tier: &str, result: &str) {
@@ -474,13 +451,13 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
 
     pub async fn tell(&mut self, text: &str) {
         self.show(View::new(Orb::Replying, text).local());
-        self.speak().await;
     }
 
     pub fn listen(&mut self) {
         if self.waiting.is_none() {
             self.session = Session::default();
             self.advance(Phase::Listening);
+            self.planner.warm();
             self.show(View::new(Orb::Listening, "Listening"));
         }
     }
@@ -516,7 +493,6 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             Route::Action(action) => self.start(text, Some(action)).await,
             Route::Plan => self.start(text, None).await,
         }
-        self.speak().await;
     }
 
     async fn start(&mut self, goal: &str, direct: Option<Action>) {
@@ -741,7 +717,6 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             return Step::Close;
         }
         self.show(View::new(Orb::Thinking, "Thinking").note(&job.goal).local());
-        self.speak().await;
         let room = MAX_CONTEXT.saturating_sub(screen.len()).max(MIN_CONTEXT);
         let history = recent(&job.history, room);
         let asked = Instant::now();
@@ -938,7 +913,6 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         }
         self.advance(Phase::Executing);
         self.show(View::working(&job.steps, job.at, action.leaves_pc()));
-        self.speak().await;
         let response = self.perform(&action, window, &job).await;
         self.advance(Phase::Verifying);
         match response {
@@ -1159,7 +1133,6 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 if let Some(job) = self.execute(pending.confirm(consent), window, job).await {
                     self.work(job).await;
                 }
-                self.speak().await;
             }
             other => {
                 self.waiting = other;
@@ -1188,7 +1161,6 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 };
                 job.queue.push_front(choose(action, chosen.clone()));
                 self.work(job).await;
-                self.speak().await;
             }
             other => {
                 self.waiting = other;

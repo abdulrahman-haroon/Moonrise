@@ -14,7 +14,6 @@ struct World {
     views: Vec<View>,
     planned: Vec<(String, Option<String>)>,
     seen: Vec<(Vec<Turn>, String)>,
-    said: Vec<String>,
 }
 
 type Shared = Arc<Mutex<World>>;
@@ -88,12 +87,6 @@ impl Planner for FakePlanner {
 impl Executor for FakeExecutor {
     async fn send(&mut self, request: Request) -> Result<Response, String> {
         match request {
-            Request::Say { text } => {
-                self.0.lock().unwrap().said.push(text);
-                Ok(Response::Done {
-                    summary: String::new(),
-                })
-            }
             Request::Observe { .. } => Ok(Response::Observation {
                 text: "[1] Button \"Send\"".to_owned(),
                 elements: vec!["Send".to_owned()],
@@ -423,7 +416,7 @@ async fn the_agent_looks_again_after_each_step_and_answers_at_the_end() {
         turn,
         Turn::Call { result, .. } if result == "Noted: A costs 5"
     )));
-    assert_eq!(world.said.last().unwrap(), "A is cheapest");
+    assert_eq!(world.views.last().unwrap().line, "A is cheapest");
 }
 
 #[tokio::test]

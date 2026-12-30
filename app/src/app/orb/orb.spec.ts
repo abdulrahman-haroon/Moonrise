@@ -63,7 +63,7 @@ describe('Orb', () => {
     fixture.destroy();
   });
 
-  it('opens a card only for what needs reading or a click', async () => {
+  it('shows every reply and step under the orb', async () => {
     const fixture = TestBed.createComponent(Orb);
     fixture.detectChanges();
     await vi.waitFor(() => expect(calls.map(([command]) => command)).toContain('initial'));
@@ -75,8 +75,9 @@ describe('Orb', () => {
       return open();
     };
 
-    expect(see({ ...IDLE, state: 'executing', line: 'Working' })).toBeNull();
-    expect(see({ ...IDLE, state: 'replying', line: 'Done' })).toBeNull();
+    expect(see({ ...IDLE, state: 'executing', line: 'Working' })).not.toBeNull();
+    expect(see({ ...IDLE, state: 'replying', line: 'Done' })).not.toBeNull();
+    expect(see({ ...IDLE, state: 'listening', line: 'Listening' })).toBeNull();
     expect(see({ ...IDLE, state: 'replying', line: 'word '.repeat(60) })).not.toBeNull();
     expect(see({ ...IDLE, state: 'confirm', line: 'Go ahead?', question: 1 })).not.toBeNull();
     fixture.destroy();

@@ -34,16 +34,12 @@ const SHAPE: [(f32, f32); 4] = [(0.0, 0.0), (17.0, 6.5), (9.5, 9.5), (6.5, 17.0)
 const TOP: [f32; 3] = [92.0, 170.0, 255.0];
 const BOTTOM: [f32; 3] = [42.0, 98.0, 232.0];
 
-static WINDOWS: OnceLock<Option<(isize, isize)>> = OnceLock::new();
+static WINDOW: OnceLock<Option<isize>> = OnceLock::new();
 static HIDE_AT: AtomicU64 = AtomicU64::new(0);
-static STATE: Mutex<State> = Mutex::new(State {
-    at: None,
-    bubble: (0, 0),
-});
+static STATE: Mutex<State> = Mutex::new(State { at: None });
 
 struct State {
     at: Option<(i32, i32)>,
-    bubble: (i32, i32),
 }
 static BORN: OnceLock<Instant> = OnceLock::new();
 
@@ -170,25 +166,21 @@ fn layered() -> Option<HWND> {
     }
 }
 
-fn create() -> Option<(isize, isize)> {
+fn create() -> Option<isize> {
     let (ready, created) = mpsc::channel();
     thread::spawn(move || {
-        let windows = layered().filter(|w| paint(*w)).zip(layered());
-        let _ = ready.send(windows.map(|(p, b)| (p.0 as isize, b.0 as isize)));
-        let Some((pointer, bubble)) = windows else {
+        let window = layered().filter(|w| paint(*w));
+        let _ = ready.send(window.map(|w| w.0 as isize));
+        let Some(pointer) = window else {
             return;
         };
         let mut message = MSG::default();
-        // SAFETY: both windows belong to this thread and `message` is a valid out-pointer.
+        // SAFETY: the window belongs to this thread and `message` is a valid out-pointer.
         unsafe {
             SetTimer(Some(pointer), 1, 500, None);
             while GetMessageW(&mut message, None, 0, 0).0 > 0 {
                 if message.message == WM_TIMER && now() > HIDE_AT.load(Ordering::SeqCst) {
                     let _ = ShowWindow(pointer, SW_HIDE);
-                    let _ = ShowWindow(bubble, SW_HIDE);
-                    if let Ok(mut state) = STATE.lock() {
-                        state.bubble = (0, 0);
-                    }
                 }
                 DispatchMessageW(&message);
             }
@@ -197,11 +189,11 @@ fn create() -> Option<(isize, isize)> {
     created.recv().ok().flatten()
 }
 
-fn windows() -> Outcome<(HWND, HWND)> {
-    let (pointer, bubble) = WINDOWS
+fn window() -> Outcome<HWND> {
+    let pointer = WINDOW
         .get_or_init(create)
         .ok_or("I could not draw my cursor, so I did not act")?;
-    Ok((HWND(pointer as *mut _), HWND(bubble as *mut _)))
+    Ok(HWND(pointer as *mut _))
 }
 
 fn mouse() -> (i32, i32) {
@@ -231,25 +223,12 @@ fn move_to(pointer: HWND, x: i32, y: i32) -> Outcome<()> {
     .map_err(crate::win::fail)
 }
 
-pub fn say(text: &str) -> Outcome<()> {
-    let (pointer, bubble) = windows()?;
-    let mut state = STATE.lock().map_err(|_| "The cursor is unavailable")?;
-    let at = state.at.unwrap_or_else(|| {
-        let (x, y) = mouse();
-        (x + SIZE_PX, y)
-    });
-    linger(LINGER_MS + text.len() as u64 * 60);
-    move_to(pointer, at.0, at.1)?;
-    state.bubble = crate::bubble::show(bubble, text, at)?;
-    Ok(())
-}
-
 fn ease(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
 pub fn glide(x: i32, y: i32, watch: &Watch) -> Outcome<()> {
-    let (pointer, bubble) = windows()?;
+    let pointer = window()?;
     let mut state = STATE.lock().map_err(|_| "The cursor is unavailable")?;
     let (from_x, from_y) = state.at.unwrap_or_else(mouse);
     let started = Instant::now();
@@ -260,9 +239,6 @@ pub fn glide(x: i32, y: i32, watch: &Watch) -> Outcome<()> {
         let now_at = (at(from_x, x), at(from_y, y));
         linger(LINGER_MS);
         move_to(pointer, now_at.0, now_at.1)?;
-        if state.bubble != (0, 0) {
-            crate::bubble::follow(bubble, now_at, state.bubble)?;
-        }
         if t >= 1.0 {
             break;
         }
