@@ -1,36 +1,86 @@
-# Moonrise
+<div align="center">
 
-A voice-first desktop agent for Windows that runs its language and speech models on your own PC. Hold a key, say what you want, and watch Moonrise do it with its own cursor.
+# 🌙 Moonrise
 
-## Requirements
+### Your PC can answer back.
 
-- Windows 11, a microphone, and about 8 GB of video memory
-- [Ollama](https://ollama.com) with `qwen3.5:9b` (`ollama pull qwen3.5:9b`)
-- In `%LOCALAPPDATA%\Moonrise\models`: `ggml-base.en.bin` and `ggml-silero-v6.2.0.bin` from the [whisper.cpp](https://github.com/ggml-org/whisper.cpp) model repositories
+A voice assistant for Windows that runs its speech and AI models on your own machine.<br>
+No account. No API keys. No cloud AI.
 
-## Use
+<a href="media/moonrise-promo.mp4">
+  <img src="media/moonrise-poster.png" alt="Watch the Moonrise video" width="800">
+</a>
 
-| Key | Does |
+**[▶ Watch the 63-second video](media/moonrise-promo.mp4)**
+
+**[⬇ Download for Windows 11](https://github.com/abdulrahman-haroon/Moonrise/releases/latest)**
+
+</div>
+
+---
+
+## Just ask
+
+> “Tokyo or Lisbon this week: which has better weather, and what is £500 in yen and in euros?”
+
+Moonrise checks both forecasts and both exchange rates, then gives you one answer with its sources.
+
+| | |
 |---|---|
-| Hold Ctrl+Alt+Period | Listen. Release to send. |
-| Ctrl+Alt+Esc | Stop everything at once |
+| 🎙️ **Talk to it** | Hold a key, or give it a name like “Nova” and just call it. |
+| 🧠 **Local AI** | Your speech is understood and planned on your own PC. |
+| 🔗 **Several steps at once** | One request can use several tools before it answers. |
+| 📚 **Shows its sources** | Weather, rates and facts say where they came from. |
+| 🕒 **Works things out locally** | Dates, times and sums are calculated on your machine. |
+| 🛡️ **Has firm rules** | Sending mail asks first. Banking sites are never opened. |
 
-Say "your name is Nova" (any name) to also wake it by voice, "remember that ..." to save a preference, and "forget ..." to remove one. If you move the mouse or type, Moonrise waits until you stop and then carries on. The tray icon opens models, permissions, activity, settings and a setup check.
+## What stays on your PC
 
-Moonrise opens apps and websites, searches Google and reads back the answer, drafts Gmail messages, types and clicks in allowed apps, and hands coding tasks to Claude Code. Anything irreversible or outbound shows a preview and waits for your yes.
+```
+Your voice → Speech to text → Local AI → Safety check → Tools → Answer
+└──────────────────────── on your PC ────────────────────────┘
+                                                        ↓
+                                        Internet (only when a task needs it)
+```
 
-Searches, websites, mail and coding tasks leave your PC. Speech, planning and screen reading do not.
+Speech, planning and screen reading stay local. Searches, web lookups, websites, mail and coding tasks go online.
 
-## Build
+## This is an early version
 
-Needs Rust, Node 24, Visual Studio 2022 Build Tools, CMake and LLVM.
+Moonrise is young and will sometimes get things wrong. Questions that combine weather, rates, dates and facts work best. Controlling other apps with its own cursor is still experimental, and some multi-step sums and time conversions fail.
+
+## Get started
+
+You need Windows 11, a microphone and about 8 GB of video memory.
+
+1. Install [Ollama](https://ollama.com), then run `ollama pull qwen3.5:9b`.
+2. Download the two speech files into `%LOCALAPPDATA%\Moonrise\models`:
+   [ggml-base.en.bin](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin) and
+   [ggml-silero-v6.2.0.bin](https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin).
+3. Run the [installer](https://github.com/abdulrahman-haroon/Moonrise/releases/latest). It is not code-signed, so Windows SmartScreen will warn you.
+
+## How to use it
+
+| Do this | To |
+|---|---|
+| Hold **Ctrl+Alt+Period** | Talk, then release to send |
+| Press **Ctrl+Alt+Esc** | Stop everything at once |
+| Say “your name is Nova” | Wake it by voice (any name works) |
+| Say “remember that …” | Save a preference |
+| Say “forget …” | Remove one |
+
+Models, permissions, activity and settings are in the tray icon.
+
+## For developers
+
+Built with Rust, Tauri and Angular. You need Rust, Node 24, Visual Studio 2022 Build Tools, CMake and LLVM.
 
 ```powershell
 pwsh -File scripts/installer.ps1
 ```
 
-The installer is written to `target\release\bundle\nsis`. It is not code-signed, so Windows SmartScreen will warn about it.
+The installer is written to `target\release\bundle\nsis`. See the [security policy](SECURITY.md).
 
-## More
+## Licence
 
-[Security policy](SECURITY.md). Licensed under [Apache-2.0](LICENSE).
+[Apache-2.0](LICENSE)
