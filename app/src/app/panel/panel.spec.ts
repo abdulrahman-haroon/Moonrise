@@ -40,6 +40,7 @@ describe('Panel', () => {
   let answers: Record<string, unknown>;
   let fixture: ComponentFixture<Panel>;
   let host: HTMLElement;
+  const frame = vi.fn(() => Promise.resolve());
   const call = vi.fn((command: string): Promise<unknown> => {
     const answer = answers[command];
     return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
@@ -80,9 +81,21 @@ describe('Panel', () => {
   beforeEach(() => {
     HTMLCanvasElement.prototype.getContext = () => null;
     call.mockClear();
+    frame.mockClear();
     answers = { health: HEALTH, microphones: [] };
-    const bridge = { call, on: () => Promise.resolve(() => undefined) } as unknown as Bridge;
+    const bridge = {
+      call,
+      frame,
+      on: () => Promise.resolve(() => undefined),
+    } as unknown as Bridge;
     TestBed.configureTestingModule({ providers: [{ provide: BRIDGE, useValue: bridge }] });
+  });
+
+  it('controls its own window from the title bar', async () => {
+    await start();
+    for (const name of ['Minimise', 'Maximise', 'Close']) find(`[aria-label="${name}"]`).click();
+
+    expect(frame.mock.calls).toEqual([['minimize'], ['toggleMaximize'], ['close']]);
   });
 
   it('groups activity by day, newest first', async () => {

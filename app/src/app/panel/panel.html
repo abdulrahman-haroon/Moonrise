@@ -27,6 +27,15 @@
 
 <div class="shell">
   <div class="band">
+    <div class="titlebar" data-tauri-drag-region>
+      <button type="button" aria-label="Minimise" (click)="frame('minimize')">&#xE921;</button>
+      <button type="button" aria-label="Maximise" (click)="frame('toggleMaximize')">
+        &#xE922;
+      </button>
+      <button type="button" class="close" aria-label="Close" (click)="frame('close')">
+        &#xE8BB;
+      </button>
+    </div>
     <canvas #orb aria-hidden="true"></canvas>
     <p class="status" role="status">{{ line() }}</p>
     <nav class="segments" aria-label="Sections">

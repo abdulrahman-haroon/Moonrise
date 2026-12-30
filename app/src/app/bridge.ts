@@ -1,6 +1,7 @@
 import { InjectionToken } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 
 export type OrbState =
   | 'idle'
@@ -89,6 +90,7 @@ export interface Events {
 export interface Bridge {
   call<T = void>(command: string, args?: Record<string, unknown>): Promise<T>;
   on<K extends keyof Events>(event: K, handler: (payload: Events[K]) => void): Promise<() => void>;
+  frame(action: 'minimize' | 'toggleMaximize' | 'close'): Promise<void>;
 }
 
 export const BRIDGE = new InjectionToken<Bridge>('bridge', {
@@ -97,6 +99,7 @@ export const BRIDGE = new InjectionToken<Bridge>('bridge', {
     call: <T>(command: string, args?: Record<string, unknown>) => invoke<T>(command, args),
     on: <K extends keyof Events>(event: K, handler: (payload: Events[K]) => void) =>
       listen<Events[K]>(event, (e) => handler(e.payload)),
+    frame: (action) => getCurrentWindow()[action](),
   }),
 });
 

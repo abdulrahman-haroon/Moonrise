@@ -321,6 +321,33 @@ h2 {
   background: #061434;
   color: var(--text);
 }
+.titlebar {
+  justify-self: stretch;
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 -16px;
+}
+.titlebar button {
+  width: 46px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font:
+    10px 'Segoe Fluent Icons',
+    'Segoe MDL2 Assets';
+}
+.titlebar button:hover {
+  background: #ffffff1f;
+}
+.titlebar button.close:hover {
+  background: #c42b1c;
+}
+.titlebar button:focus-visible {
+  outline-offset: -3px;
+}
 .band canvas {
   width: 150px;
   height: 150px;

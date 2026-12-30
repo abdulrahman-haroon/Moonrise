@@ -12,7 +12,7 @@ import {
   viewChild,
 } from '@angular/core';
 
-import { BRIDGE, Config, Events, Health, Logged, Models, OrbState } from '../bridge';
+import { BRIDGE, Bridge, Config, Events, Health, Logged, Models, OrbState } from '../bridge';
 import { OrbRenderer } from '../orb/renderer';
 
 export const PAGES = ['settings', 'models', 'permissions', 'activity', 'setup'] as const;
@@ -152,6 +152,10 @@ export class Panel {
       this.renderer()?.destroy();
     });
     void this.connect(destroy);
+  }
+
+  protected frame(action: Parameters<Bridge['frame']>[0]): void {
+    void this.bridge.frame(action);
   }
 
   protected longDate(date: string): string {

@@ -30,6 +30,7 @@
       {
         "label": "panel",
         "title": "Moonrise settings",
+        "decorations": false,
         "url": "index.html#panel",
         "width": 920,
         "height": 720,
