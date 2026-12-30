@@ -217,4 +217,20 @@ describe('Panel', () => {
 
     await vi.waitFor(() => expect(call).toHaveBeenCalledWith('use_microphone', { name: 'Webcam' }));
   });
+
+  it('offers a newer version and installs it only when asked', async () => {
+    answers['check_update'] = '9.9.9';
+    await start();
+    const button = (label: string) =>
+      [...host.querySelectorAll('button')].find((b) => b.textContent.trim() === label);
+    button('Check for updates')?.click();
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(button('Update and restart')).toBeDefined();
+    });
+    expect(call).not.toHaveBeenCalledWith('install_update');
+    button('Update and restart')?.click();
+    await vi.waitFor(() => expect(call).toHaveBeenCalledWith('install_update'));
+  });
 });

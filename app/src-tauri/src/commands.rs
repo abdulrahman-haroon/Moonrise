@@ -14,6 +14,7 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::engine::{Command, Handle};
 use crate::voice::Voice;
@@ -375,6 +376,25 @@ pub async fn pull(app: AppHandle, name: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn delete_model(name: String) -> Result<(), String> {
     ollama()?.delete(model_name(&name)?).await
+}
+
+async fn newer(app: &AppHandle) -> Result<Option<Update>, String> {
+    let failed = |e: tauri_plugin_updater::Error| format!("Could not check for updates: {e}");
+    app.updater().map_err(failed)?.check().await.map_err(failed)
+}
+
+#[tauri::command]
+pub async fn check_update(app: AppHandle) -> Result<Option<String>, String> {
+    Ok(newer(&app).await?.map(|update| update.version))
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Result<(), String> {
+    let update = newer(&app).await?.ok_or("Moonrise is already up to date")?;
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|e| format!("Could not install the update: {e}"))
 }
 
 #[derive(Serialize)]

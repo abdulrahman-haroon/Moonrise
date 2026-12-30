@@ -65,7 +65,7 @@ You need Windows 11, a microphone and about 8 GB of video memory.
 | Say “remember that …” | Save a preference |
 | Say “forget …” | Remove one |
 
-Models, permissions, activity and settings are in the tray icon.
+Models, permissions, activity and settings are in the tray icon. **Check for updates** in Settings installs new releases.
 
 ## For developers
 

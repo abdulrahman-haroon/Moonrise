@@ -1,3 +1,5 @@
 {
-  "bundle": { "externalBin": ["binaries/moonrise-executor"] }
+  "bundle": { "externalBin": ["binaries/moonrise-executor"],
+    "windows": { "nsis": { "installerHooks": "installer-hooks.nsh" } }
+  }
 }

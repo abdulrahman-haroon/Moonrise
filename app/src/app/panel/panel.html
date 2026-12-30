@@ -508,6 +508,40 @@
             />
             <li class="between">
               <div>
+                <span class="name">Updates</span>
+                <p class="hint">
+                  @if (updating()) {
+                    Working…
+                  } @else if (update()) {
+                    Version {{ update() }} is ready. Moonrise restarts to install it.
+                  } @else if (update() === null) {
+                    Moonrise is up to date.
+                  } @else {
+                    Checks GitHub only when you press the button.
+                  }
+                </p>
+                <ng-container
+                  [ngTemplateOutlet]="failed"
+                  [ngTemplateOutletContext]="{ $implicit: 'update' }"
+                />
+              </div>
+              @if (update()) {
+                <button
+                  type="button"
+                  class="primary"
+                  [disabled]="updating()"
+                  (click)="installUpdate()"
+                >
+                  Update and restart
+                </button>
+              } @else {
+                <button type="button" [disabled]="updating()" (click)="checkForUpdate()">
+                  Check for updates
+                </button>
+              }
+            </li>
+            <li class="between">
+              <div>
                 <span class="name">Coding folder</span>
                 <p class="hint">{{ config()?.folder ?? 'Not chosen.' }}</p>
                 <p class="hint warn">Coding tasks are sent to a cloud service.</p>

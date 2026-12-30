@@ -74,6 +74,8 @@ export class Panel {
   protected readonly pulling = signal<Events['pull'] | null>(null);
   protected readonly removing = signal<string | null>(null);
   protected readonly loading = signal(false);
+  protected readonly update = signal<string | null | undefined>(undefined);
+  protected readonly updating = signal(false);
 
   private readonly preferences = computed(() => this.config()?.preferences.join('\n') ?? '');
   protected readonly name = computed(() => this.nameDraft() ?? this.config()?.nickname ?? '');
@@ -296,6 +298,22 @@ export class Panel {
 
   protected async chooseFolder(): Promise<void> {
     await this.attempt('folder', () => this.bridge.call('choose_folder'));
+  }
+
+  protected async checkForUpdate(): Promise<void> {
+    await this.updateStep(async () =>
+      this.update.set(await this.bridge.call<string | null>('check_update')),
+    );
+  }
+
+  protected async installUpdate(): Promise<void> {
+    await this.updateStep(() => this.bridge.call('install_update'));
+  }
+
+  private async updateStep(work: () => Promise<unknown>): Promise<void> {
+    this.updating.set(true);
+    await this.attempt('update', work);
+    this.updating.set(false);
   }
 
   private async connect(destroy: DestroyRef): Promise<void> {

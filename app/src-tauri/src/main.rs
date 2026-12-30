@@ -116,6 +116,7 @@ fn main() -> Result<(), tauri::Error> {
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
@@ -136,6 +137,8 @@ fn main() -> Result<(), tauri::Error> {
             commands::pull,
             commands::delete_model,
             commands::health,
+            commands::check_update,
+            commands::install_update,
             #[cfg(debug_assertions)]
             commands::debug_heard,
         ])
