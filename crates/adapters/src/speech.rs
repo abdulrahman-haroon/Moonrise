@@ -17,6 +17,8 @@ const LEAD: usize = RATE as usize * 3 / 10;
 const PAUSE: usize = RATE as usize * 9 / 10;
 const LONGEST: usize = RATE as usize * 15;
 const SHORTEST: usize = RATE as usize * 2 / 10;
+const BREATH: usize = RATE as usize * 3 / 10;
+const OPENING: usize = RATE as usize * 12 / 10;
 const SHORT_CONTEXT: i32 = 768;
 const QUIETEST: f32 = 0.002;
 
@@ -27,6 +29,7 @@ pub struct Segmenter {
     silence: usize,
     voiced: usize,
     floor: f32,
+    glimpsed: bool,
 }
 
 impl Segmenter {
@@ -61,9 +64,19 @@ impl Segmenter {
                 }
                 self.voiced = 0;
                 self.silence = 0;
+                self.glimpsed = false;
             }
         }
         finished
+    }
+
+    pub fn glimpse(&mut self) -> Option<&[f32]> {
+        let early = self.voiced >= OPENING || self.silence >= BREATH;
+        if self.glimpsed || self.voiced < SHORTEST || !early {
+            return None;
+        }
+        self.glimpsed = true;
+        Some(&self.utterance)
     }
 
     pub fn talking(&self) -> bool {
@@ -345,6 +358,21 @@ mod tests {
         assert!(finished[0].len() <= RATE as usize * 24 / 10);
         assert!(segmenter.push(&tone(0.1, 0.2)).is_empty());
         assert!(segmenter.push(&tone(1.0, 0.001)).is_empty());
+    }
+
+    #[test]
+    fn a_phrase_can_be_glimpsed_once_before_it_ends() {
+        let tone = |seconds: f32, level: f32| vec![level; (RATE as f32 * seconds) as usize];
+        let mut segmenter = Segmenter::default();
+        segmenter.push(&tone(1.0, 0.001));
+        segmenter.push(&tone(0.6, 0.2));
+        assert!(segmenter.glimpse().is_none());
+        segmenter.push(&tone(0.4, 0.001));
+        assert!(segmenter.glimpse().is_some());
+        assert!(segmenter.glimpse().is_none());
+        assert_eq!(segmenter.push(&tone(1.0, 0.001)).len(), 1);
+        segmenter.push(&tone(1.5, 0.2));
+        assert!(segmenter.glimpse().is_some());
     }
 
     #[test]

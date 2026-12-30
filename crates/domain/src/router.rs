@@ -207,6 +207,12 @@ fn close(heard: &str, name: &str) -> bool {
     a.len().max(b.len()) - start - end <= 1
 }
 
+fn misheard(heard: &str, name: &str) -> bool {
+    name.chars().count() >= 4
+        && heard.chars().count() == name.chars().count()
+        && heard.chars().take(2).eq(name.chars().take(2))
+}
+
 pub fn wake(heard: &str, name: &str) -> Option<String> {
     let name: Vec<String> = name.split_whitespace().map(str::to_lowercase).collect();
     let words: Vec<&str> = heard.split_whitespace().collect();
@@ -227,9 +233,9 @@ pub fn wake(heard: &str, name: &str) -> Option<String> {
     let mut rest = words.as_slice();
     let mut called = false;
     loop {
-        let skip = rest
-            .first()
-            .is_some_and(|w| matches!(bare(w).as_str(), "hey" | "hi" | "ok" | "okay"));
+        let greeting = rest.first().map(|w| bare(w)).unwrap_or_default();
+        let skip = matches!(greeting.as_str(), "hey" | "hi" | "ok" | "okay");
+        let hailed = matches!(greeting.as_str(), "hey" | "hi");
         let said = &rest[usize::from(skip)..];
         let first = |count: usize| {
             said.iter()
@@ -238,14 +244,17 @@ pub fn wake(heard: &str, name: &str) -> Option<String> {
                 .collect::<Vec<_>>()
         };
         let split = name.len() + 1;
-        let taken =
-            if said.len() >= name.len() && close(&first(name.len()).join(" "), &name.join(" ")) {
-                name.len()
-            } else if said.len() >= split && first(split).concat() == name.concat() {
-                split
-            } else {
-                break;
-            };
+        let like = |heard: String, name: String| {
+            close(&heard, &name) || (hailed && misheard(&heard, &name))
+        };
+        let taken = if said.len() >= name.len() && like(first(name.len()).join(" "), name.join(" "))
+        {
+            name.len()
+        } else if said.len() >= split && first(split).concat() == name.concat() {
+            split
+        } else {
+            break;
+        };
         rest = &said[taken..];
         called = true;
     }
@@ -600,6 +609,13 @@ mod tests {
             wake("Noba what time is it", "Nova"),
             Some("what time is it".to_owned())
         );
+        assert_eq!(
+            wake("Hey Noah, what time is it", "Nova"),
+            Some("what time is it".into())
+        );
+        assert_eq!(wake("Noah called me", "Nova"), None);
+        assert_eq!(wake("Okay nope", "Nova"), None);
+        assert_eq!(wake("Hey there", "Nova"), None);
         assert_eq!(wake("I watched a supernova last night", "Nova"), None);
         assert_eq!(wake("Tell Nova to stop", "Nova"), None);
         assert_eq!(wake("anything", ""), None);

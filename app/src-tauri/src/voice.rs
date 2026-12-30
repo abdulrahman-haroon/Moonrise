@@ -173,6 +173,17 @@ impl Listener {
         }
     }
 
+    fn glimpsed(&mut self, audio: &[f32]) {
+        let Some(name) = self.name.clone() else {
+            return;
+        };
+        match self.transcribe(audio, &wake_hint(&name)) {
+            Ok(text) if wake(&text, &name).is_some() => self.attend(true),
+            Ok(_) => {}
+            Err(reason) => self.engine.send(Command::Failed(reason)),
+        }
+    }
+
     fn overheard(&mut self, audio: &[f32]) {
         let Some(name) = self.name.clone() else {
             return;
@@ -230,6 +241,9 @@ impl Listener {
             Ok(recorder) => {
                 self.ears = Some((recorder, Segmenter::default()));
                 self.deaf_reported = false;
+                if let Err(reason) = load(&mut self.transcriber, &self.folder, &self.model) {
+                    self.engine.send(Command::Failed(reason));
+                }
             }
             Err(reason) if !self.deaf_reported => {
                 self.deaf_reported = true;
@@ -248,6 +262,7 @@ impl Listener {
         }
         let deaf = self.recording.is_some() || self.speaking;
         let mut heard = Vec::new();
+        let mut opening = None;
         if let Some((recorder, segmenter)) = &mut self.ears {
             let audio = recorder.drain();
             if self.attending.is_some() && !deaf {
@@ -257,7 +272,13 @@ impl Listener {
                 segmenter.clear();
             } else {
                 heard = segmenter.push(&audio);
+                if self.attending.is_none() {
+                    opening = segmenter.glimpse().map(<[f32]>::to_vec);
+                }
             }
+        }
+        if let Some(audio) = opening {
+            self.glimpsed(&audio);
         }
         for utterance in heard {
             self.overheard(&utterance);
