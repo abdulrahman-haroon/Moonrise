@@ -24,6 +24,8 @@ pub enum Outcome {
 }
 
 pub trait Planner: Send {
+    fn clock(&self) -> String;
+
     fn next(
         &mut self,
         history: &[Turn],

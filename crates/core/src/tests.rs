@@ -33,6 +33,10 @@ fn stepped() -> Response {
 }
 
 impl Planner for FakePlanner {
+    fn clock(&self) -> String {
+        "Wednesday 2026-12-30 14:05 (02:05 PM)".to_owned()
+    }
+
     async fn next(&mut self, history: &[Turn], screen: &str) -> Result<Vec<Action>, String> {
         let mut world = self.0.lock().unwrap();
         let goal = history.iter().rev().find_map(|turn| match turn {
@@ -454,6 +458,7 @@ fn listed(titles: &[&str]) -> Response {
             .map(|title| Link {
                 title: (*title).to_owned(),
                 url: address(title),
+                readable: *title != "locked",
             })
             .collect(),
     }
@@ -810,6 +815,13 @@ async fn text_from_the_screen_never_enters_memory_unmarked() {
 }
 
 #[tokio::test]
+async fn the_time_is_a_known_figure() {
+    let (mut engine, world) = engine(vec![reply("It is 14:05.")], vec![]);
+    say(&mut engine, "what time is it").await;
+    assert_eq!(last(&world).line, "It is 14:05.");
+}
+
+#[tokio::test]
 async fn a_figure_may_change_unit() {
     let (mut engine, world) = engine(
         vec![Ok(vec![news()]), reply("It uses about 3.4 GB.")],
@@ -842,4 +854,41 @@ async fn an_email_address_nobody_gave_is_never_used() {
     say(&mut engine, "write to Daniel").await;
     assert!(world.lock().unwrap().ran.is_empty());
     assert_eq!(last(&world).line, "What is the address?");
+}
+
+#[test]
+fn a_figure_may_be_rounded_but_not_changed() {
+    for (known, stated, same) in [
+        ("384404", "384400", true),
+        ("384404", "384000", true),
+        ("384404", "385000", false),
+        ("384404", "400000", false),
+        ("0.2498", "0.25", true),
+        ("45.6", "46", true),
+        ("45.6", "45.9", false),
+        ("3486", "3.4", true),
+        ("0.21", "0.2", false),
+        ("1", "0.0", false),
+    ] {
+        assert_eq!(super::rounds_to(known, stated), same, "{known} {stated}");
+    }
+}
+
+#[tokio::test]
+async fn an_unreadable_result_is_never_asked_about() {
+    let read = Action::ReadResult { number: 1 };
+    let (mut engine, world) = engine(
+        vec![Ok(vec![news()]), Ok(vec![read]), reply("Shall I open it?")],
+        vec![listed(&["locked"])],
+    );
+    say(&mut engine, "what is in the news").await;
+    assert_eq!(world.lock().unwrap().ran, [news()]);
+    assert_eq!(last(&world).line, "Shall I open it?");
+}
+
+#[test]
+fn a_number_inside_a_name_is_not_a_figure() {
+    let found = super::figures("System32 grew to 14.8°C, 5GB, v2.5 and 1,250.");
+    let expected = ["14.8", "5", "2.5", "1250"].map(str::to_owned);
+    assert_eq!(found, expected.into());
 }

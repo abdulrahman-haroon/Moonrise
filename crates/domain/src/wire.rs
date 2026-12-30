@@ -27,6 +27,7 @@ pub enum Request {
 pub struct Link {
     pub title: String,
     pub url: String,
+    pub readable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

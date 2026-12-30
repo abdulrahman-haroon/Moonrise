@@ -24,6 +24,7 @@ const MAX_TURNS: usize = 20;
 const MAX_FAILURES: usize = 4;
 const MAX_REPEATS: usize = 3;
 const MAX_GIVE_UPS: usize = 2;
+const PATIENCE: Duration = Duration::from_secs(30);
 const MAX_CONTEXT: usize = 14_000;
 const MIN_CONTEXT: usize = 4_000;
 const REMEMBERED: Duration = Duration::from_secs(600);
@@ -63,6 +64,8 @@ struct Job {
     searched: bool,
     last_query: Option<String>,
     screen: String,
+    clock: String,
+    thought: Duration,
     sources: Vec<String>,
     untrusted: bool,
     private: bool,
@@ -91,19 +94,15 @@ impl Job {
             Turn::Reply(_) | Turn::Hint(_) => None,
         });
         let titles = self.links.iter().map(|link| link.title.as_str());
-        let seen: Vec<&str> = read.chain(titles).chain([self.screen.as_str()]).collect();
-        let mut known = figures(&seen.join("\n"));
-        let rounded: Vec<String> = known
-            .iter()
-            .filter_map(|f| f.parse::<f64>().ok())
-            .flat_map(|f| [f, f / 1000.0, f / 1024.0])
-            .flat_map(|f| (0..=2).map(move |places| format!("{f:.places$}")))
+        let seen: Vec<&str> = read
+            .chain(titles)
+            .chain([self.screen.as_str(), self.clock.as_str()])
             .collect();
-        known.extend(rounded);
+        let known = figures(&seen.join("\n"));
         figures(answer)
             .iter()
             .filter(|f| f.len() > 1)
-            .all(|f| known.contains(f))
+            .all(|f| known.contains(f) || known.iter().any(|k| rounds_to(k, f)))
     }
 
     fn context<'a>(
@@ -150,9 +149,17 @@ impl Job {
                 };
             }
             Action::ReadResult { number } => {
-                *action = Action::ReadPage {
-                    url: link(*number)?,
-                };
+                let url = link(*number)?;
+                if self
+                    .links
+                    .iter()
+                    .any(|link| link.url == url && !link.readable)
+                {
+                    return Err(format!(
+                        "Result {number} cannot be read in the background. Use open_result, or read_window if it is already open."
+                    ));
+                }
+                *action = Action::ReadPage { url };
             }
             Action::ClickElement {
                 name,
@@ -293,10 +300,33 @@ fn needs_window(action: &Action) -> bool {
 }
 
 fn figures(text: &str) -> HashSet<String> {
-    text.split(|c: char| !c.is_ascii_digit() && c != '.' && c != ',')
+    text.split(|c: char| !c.is_alphanumeric() && c != '.' && c != ',')
+        .filter(|word| word.chars().take_while(|c| c.is_alphabetic()).count() < 2)
+        .flat_map(|word| word.split(|c: char| !c.is_ascii_digit() && c != '.' && c != ','))
         .map(|run| run.trim_matches(['.', ',']).replace(',', ""))
         .filter(|run| !run.is_empty())
         .collect()
+}
+
+fn rounds_to(known: &str, stated: &str) -> bool {
+    let (Ok(known), Ok(value)) = (known.parse::<f64>(), stated.parse::<f64>()) else {
+        return false;
+    };
+    let steps: Vec<f64> = match stated.split_once('.') {
+        Some((_, decimals)) => vec![0.1_f64.powf(decimals.len() as f64)],
+        None => {
+            let zeros = stated.len() - stated.trim_end_matches('0').len();
+            (0..=zeros).map(|n| 10_f64.powf(n as f64)).collect()
+        }
+    };
+    steps
+        .into_iter()
+        .filter(|step| value / step >= 9.5)
+        .any(|step| {
+            [known, known / 1000.0, known / 1024.0]
+                .iter()
+                .any(|k| ((k / step).round() * step - value).abs() < step / 100.0)
+        })
 }
 
 fn changes_screen(action: &Action) -> bool {
@@ -498,6 +528,8 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             searched: false,
             last_query: None,
             screen: String::new(),
+            clock: self.planner.clock(),
+            thought: Duration::ZERO,
             sources: Vec::new(),
             untrusted,
             private,
@@ -541,10 +573,11 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 match &action {
                     Action::Reply { text } => {
                         let grounded = job.grounded(text);
-                        if job.agent && !grounded && job.failures + 1 < MAX_FAILURES {
+                        let patient = job.thought < PATIENCE;
+                        if job.agent && !grounded && patient && job.failures + 1 < MAX_FAILURES {
                             job.failures += 1;
                             job.hint(
-                                "That reply was not shown: its figures are in no tool result. Call a tool that can confirm them now, or web_search.",
+                                "That reply was not shown: its figures are in no tool result. Give figures and units as the results write them, or call a tool that can confirm them.",
                             );
                             continue;
                         }
@@ -552,7 +585,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                         if !job.agent || grounded && !self.gave_up(&job, text).await {
                             return self.conclude(&mut job, text);
                         }
-                        if grounded && job.gave_up < MAX_GIVE_UPS {
+                        if grounded && patient && job.gave_up < MAX_GIVE_UPS {
                             job.gave_up += 1;
                             let tried = match job.tried() {
                                 tried if tried.is_empty() => "nothing".to_owned(),
@@ -682,7 +715,10 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         self.speak().await;
         let room = MAX_CONTEXT.saturating_sub(screen.len()).max(MIN_CONTEXT);
         let history = recent(&job.history, room);
-        let actions = match self.planner.next(&history, &screen).await {
+        let asked = Instant::now();
+        let proposed = self.planner.next(&history, &screen).await;
+        job.thought += asked.elapsed();
+        let actions = match proposed {
             Ok(actions) => actions,
             Err(_) if !job.sources.is_empty() => return Step::Close,
             Err(reason) => {
@@ -741,8 +777,13 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
     }
 
     async fn gave_up(&mut self, job: &Job, reply: &str) -> bool {
+        let taken = match job.steps.join("; ") {
+            steps if steps.is_empty() => "none".to_owned(),
+            steps => steps,
+        };
+        let request = format!("{}\nActions taken: {taken}", job.goal);
         matches!(
-            self.planner.judge(&job.goal, reply).await,
+            self.planner.judge(&request, reply).await,
             Ok(Outcome::GaveUp)
         )
     }

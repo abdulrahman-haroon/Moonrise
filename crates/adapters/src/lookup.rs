@@ -19,7 +19,7 @@ const MIN_PAGE_CHARS: usize = 200;
 const MAX_DOWNLOAD: usize = 2_000_000;
 const MAX_HOPS: usize = 4;
 const DAYS: usize = 7;
-const HEADLINES: &str = "Recent headlines, newest first. Each can be opened for the user, but not read in the background.";
+const HEADLINES: &str = "Recent headlines, newest first. They cannot be read in the background: to tell the user more about one, use open_result, then its text is shown on the screen.";
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
@@ -246,6 +246,7 @@ fn headlines(feed: &str) -> Result<Response, String> {
             links.push(Link {
                 title,
                 url: url.clone(),
+                readable: false,
             });
         } else {
             text.push('\n');
@@ -308,12 +309,13 @@ fn forecast(place: &str, reply: &str) -> Result<Response, String> {
                 _ => "",
             };
             lines.push(format!(
-                "{day}{} {date}: {}, high {}°C, low {}°C, chance of rain {}%.",
+                "{day}{} {date}: {}, high {}°C, low {}°C, chance of rain {}%, wind up to {} km/h.",
                 weekday(date).unwrap_or_default(),
                 sky(daily["weather_code"][i].as_u64()),
                 daily["temperature_2m_max"][i],
                 daily["temperature_2m_min"][i],
                 daily["precipitation_probability_max"][i],
+                daily["wind_speed_10m_max"][i],
             ));
         }
     }
@@ -351,7 +353,7 @@ async fn weather(place: &str) -> Result<Response, String> {
         ),
         (
             "daily",
-            "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+            "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max",
         ),
         ("forecast_days", days.as_str()),
         ("timezone", "auto"),
@@ -414,17 +416,18 @@ fn encyclopedia(reply: &str) -> Result<Response, String> {
         .iter()
         .filter_map(|page| {
             let title = page["title"].as_str()?;
-            let extract = page["extract"].as_str()?;
+            let extract: String = page["extract"].as_str()?.chars().take(900).collect();
             let link = Link {
                 title: format!("Wikipedia: {title}"),
                 url: article(title)?.to_string(),
+                readable: true,
             };
             Some((format!("{title}: {extract}"), link))
         })
         .unzip();
     Ok(found(
         &format!(
-            "From Wikipedia, which may be out of date.\n{}",
+            "From Wikipedia, which may be out of date. Only the openings are here; read_result gives a full article.\n{}",
             extracts.join("\n")
         ),
         format!("Wikipedia, {title}"),
@@ -442,7 +445,6 @@ async fn wikipedia(query: &str) -> Result<Response, String> {
         ("prop", "extracts"),
         ("exintro", "1"),
         ("explaintext", "1"),
-        ("exsentences", "4"),
     ];
     encyclopedia(&get(WIKIPEDIA, &pairs).await?)
 }
@@ -458,6 +460,7 @@ fn answers(reply: &str) -> Result<Response, String> {
             let link = Link {
                 title: format!("Super User: {title}"),
                 url: format!("https://superuser.com/q/{}", item["question_id"].as_u64()?),
+                readable: true,
             };
             let excerpt = strip(item["excerpt"].as_str()?);
             Some((format!("{title}: {excerpt}"), link))
@@ -656,6 +659,7 @@ mod tests {
             [Link {
                 title: "29 Dec 2026: New ‹b (Two)".to_owned(),
                 url: "https://two.test/?a=1&b=2".to_owned(),
+                readable: false,
             }]
         );
         assert_eq!(source, "Google News: Two, One");
@@ -664,7 +668,7 @@ mod tests {
 
     #[test]
     fn a_forecast_names_the_sky() {
-        let reply = r#"{"current":{"temperature_2m":5.5,"apparent_temperature":2,"weather_code":61,"wind_speed_10m":20,"precipitation":0.4},"daily":{"time":["2026-12-29"],"weather_code":[3],"temperature_2m_max":[7],"temperature_2m_min":[1],"precipitation_probability_max":[80]}}"#;
+        let reply = r#"{"current":{"temperature_2m":5.5,"apparent_temperature":2,"weather_code":61,"wind_speed_10m":20,"precipitation":0.4},"daily":{"time":["2026-12-29"],"weather_code":[3],"temperature_2m_max":[7],"temperature_2m_min":[1],"precipitation_probability_max":[80],"wind_speed_10m_max":[31]}}"#;
         let (text, _, links) = parts(forecast("Dublin, Ireland", reply));
         assert!(text.contains("Now: 5.5°C, feels like 2°C, rain"), "{text}");
         assert!(text.contains("Today, Tuesday 2026-12-29: overcast, high 7°C"));
@@ -696,6 +700,7 @@ mod tests {
             [Link {
                 title: "Super User: High \"RAM\"".to_owned(),
                 url: "https://superuser.com/q/7".to_owned(),
+                readable: true,
             }]
         );
         assert_eq!(source, "Super User");

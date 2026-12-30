@@ -57,6 +57,10 @@ const VERBS: &[&str] = &[
     "summarise",
     "summarize",
 ];
+const AGREEING: &[&str] = &["yes", "yeah", "yep", "yup", "sure"];
+const POLITE: &[&str] = &[
+    "go", "ahead", "on", "then", "do", "it", "that", "please", "and", "look", "okay", "ok",
+];
 const NUMBERS: &[&str] = &[
     "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
 ];
@@ -259,15 +263,29 @@ fn address(target: &str) -> Option<String> {
     looks_like_domain.then(|| format!("https://{joined}"))
 }
 
+fn agrees(lower: &str) -> bool {
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|word| !word.is_empty())
+        .collect();
+    let clear = words.iter().any(|word| AGREEING.contains(word))
+        || words
+            .windows(2)
+            .any(|pair| matches!(pair, ["go", "ahead" | "on"] | ["do", "it" | "that"]));
+    clear
+        && words
+            .iter()
+            .all(|word| AGREEING.contains(word) || POLITE.contains(word))
+}
+
 fn control(lower: &str) -> Option<Control> {
     match lower {
         "stop" | "stop it" | "stop everything" => Some(Control::Stop),
         "cancel" | "never mind" | "nevermind" | "no" | "don't send" | "don't send it" => {
             Some(Control::Cancel)
         }
-        "confirm" | "yes" | "yes do it" | "send it" | "do it" | "go ahead" => {
-            Some(Control::Confirm)
-        }
+        "confirm" | "send it" => Some(Control::Confirm),
+        other if agrees(other) => Some(Control::Confirm),
         other => number(other).map(Control::Pick),
     }
 }
@@ -513,6 +531,30 @@ mod tests {
             "what is on my calendar",
         ] {
             assert_eq!(route(heard), Route::Plan, "{heard}");
+        }
+    }
+
+    #[test]
+    fn a_natural_yes_agrees_but_nothing_else_does() {
+        for yes in [
+            "yes",
+            "Yeah, go ahead and look.",
+            "yeah go on then",
+            "okay do it",
+            "go ahead",
+        ] {
+            assert_eq!(route(yes), Route::Control(Control::Confirm), "{yes}");
+        }
+        for other in [
+            "okay",
+            "okay thanks",
+            "yes but not that one",
+            "don't do it",
+            "yes and delete the rest",
+            "go to it",
+            "are you sure",
+        ] {
+            assert_ne!(route(other), Route::Control(Control::Confirm), "{other}");
         }
     }
 

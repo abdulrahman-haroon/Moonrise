@@ -99,9 +99,9 @@ pub struct Logged {
 
 pub struct Store(Connection);
 
-pub fn today() -> Option<String> {
+pub fn now() -> Option<String> {
     let memory = Connection::open_in_memory().ok()?;
-    let query = "SELECT date('now', 'localtime')";
+    let query = "SELECT strftime('%Y-%m-%d %H:%M (%I:%M %p)', 'now', 'localtime')";
     memory.query_row(query, [], |row| row.get(0)).ok()
 }
 
