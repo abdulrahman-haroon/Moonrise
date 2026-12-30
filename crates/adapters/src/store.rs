@@ -99,6 +99,12 @@ pub struct Logged {
 
 pub struct Store(Connection);
 
+pub fn today() -> Option<String> {
+    let memory = Connection::open_in_memory().ok()?;
+    let query = "SELECT date('now', 'localtime')";
+    memory.query_row(query, [], |row| row.get(0)).ok()
+}
+
 impl Store {
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         Self::prepare(Connection::open(path)?)

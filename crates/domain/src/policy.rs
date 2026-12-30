@@ -213,7 +213,7 @@ fn within(host: &str, domain: &str) -> bool {
     host == domain || host.strip_suffix(domain).is_some_and(|p| p.ends_with('.'))
 }
 
-fn is_bank(host: &str) -> bool {
+pub fn is_bank(host: &str) -> bool {
     host.contains("bank") || BANK_HOSTS.iter().any(|b| within(host, b))
 }
 
@@ -292,6 +292,10 @@ fn tier(action: &Action, context: &Context) -> Result<Tier, String> {
                 Ok(Tier::Irreversible)
             }
         }
+        Action::ReadPage { url } if host(url).is_some_and(|host| is_bank(&host)) => {
+            refuse("I never open banking sites")
+        }
+        Action::ReadPage { .. } => Ok(Tier::Reversible),
         Action::SystemInfo {} | Action::ListProcesses {} => Ok(Tier::Read),
         Action::WebSearch { .. }
         | Action::Lookup { .. }
@@ -299,7 +303,6 @@ fn tier(action: &Action, context: &Context) -> Result<Tier, String> {
         | Action::Weather { .. }
         | Action::ExchangeRate { .. }
         | Action::TechHelp { .. }
-        | Action::ReadPage { .. }
         | Action::OpenSettings { .. }
         | Action::DraftEmail { .. } => Ok(Tier::Reversible),
         Action::CloseApp { name } => {
@@ -310,6 +313,9 @@ fn tier(action: &Action, context: &Context) -> Result<Tier, String> {
             }
         }
         Action::SendEmail {} | Action::CodingTask { .. } => Ok(Tier::Irreversible),
+        Action::OpenResult { .. } | Action::ReadResult { .. } => {
+            refuse("That result is not one I have")
+        }
         Action::ReadWindow {}
         | Action::ClickElement { .. }
         | Action::TypeText { .. }
@@ -337,7 +343,7 @@ fn exposes(action: &Action, context: &Context) -> bool {
     let leaks = action
         .outgoing()
         .is_some_and(|text| context.private || personal(text));
-    context.untrusted && acts || unseen_page || leaks
+    context.untrusted && acts || context.private && action.leaves_pc() || unseen_page || leaks
 }
 
 fn smuggles(action: &Action, context: &Context) -> bool {
@@ -346,6 +352,33 @@ fn smuggles(action: &Action, context: &Context) -> bool {
         Action::OpenUrl { url } | Action::ReadPage { url } if !context.evidence.contains(url.as_str())
     );
     unseen && context.untrusted && context.private
+}
+
+pub fn invented(action: &Action, evidence: &str) -> bool {
+    let evidence = evidence.to_lowercase();
+    let url = match action {
+        Action::OpenUrl { url } | Action::ReadPage { url } => url,
+        Action::DraftEmail { to, .. } => {
+            let spoken = evidence.replace(" at ", "@").replace(" dot ", ".");
+            return !spoken.contains(&to.to_lowercase());
+        }
+        _ => return false,
+    };
+    let bare = url.to_lowercase();
+    let bare = bare
+        .split_once("://")
+        .map_or(bare.as_str(), |(_, rest)| rest);
+    let bare = bare.trim_start_matches("www.").trim_end_matches('/');
+    let deep = bare.split('/').filter(|part| !part.is_empty()).count() > 2;
+    deep && !bare.contains('?') && !evidence.contains(bare)
+}
+
+pub fn offer(action: Action, context: &Context) -> Option<Pending> {
+    match evaluate(action, context) {
+        Verdict::Run(Cleared { action, .. }) => Some(Pending { action }),
+        Verdict::Ask(pending) => Some(pending),
+        Verdict::Refuse(_) => None,
+    }
 }
 
 pub fn evaluate(action: Action, context: &Context) -> Verdict {
@@ -562,6 +595,68 @@ mod tests {
         assert!(verdict(news("mail me at a@b.com"), false, false));
         assert_eq!(judge(page("https://127.0.0.1/x"), None), "refuse");
         assert_eq!(judge(page("http://example.com"), None), "refuse");
+    }
+
+    #[test]
+    fn a_draft_holding_screen_text_asks_and_a_bank_page_is_never_read() {
+        let permissions = Permissions::default();
+        let context = Context {
+            permissions: &permissions,
+            window: None,
+            untrusted: false,
+            private: true,
+            evidence: "https://www.hsbc.com/news",
+        };
+        let draft = Action::DraftEmail {
+            to: "x@example.com".to_owned(),
+            subject: "Notes".to_owned(),
+            body: "window titles".to_owned(),
+        };
+        assert!(matches!(evaluate(draft, &context), Verdict::Ask(_)));
+        let page = Action::ReadPage {
+            url: "https://www.hsbc.com/news".to_owned(),
+        };
+        assert!(matches!(evaluate(page, &context), Verdict::Refuse(_)));
+    }
+
+    #[test]
+    fn a_deep_address_must_have_been_seen() {
+        let seen = "Read this\nhttps://www.bbc.com/news/articles/abc";
+        for (address, made_up) in [
+            ("https://www.bbc.com/news/education-67890123", true),
+            ("https://bbc.com/news/articles/abc/", false),
+            ("https://www.bbc.com", false),
+            ("https://github.com/notifications", false),
+            ("https://www.google.com/travel/flights?q=Rome", false),
+        ] {
+            assert_eq!(invented(&url(address), seen), made_up, "{address}");
+        }
+        let draft = |to: &str| Action::DraftEmail {
+            to: to.to_owned(),
+            subject: "Hi".to_owned(),
+            body: String::new(),
+        };
+        let said = "write to Sam at example dot com";
+        assert!(!invented(&draft("sam@example.com"), said));
+        assert!(invented(&draft("landlord@example.com"), said));
+    }
+
+    #[test]
+    fn an_offer_always_waits_and_never_revives_a_refusal() {
+        let permissions = Permissions::default();
+        let context = Context {
+            permissions: &permissions,
+            window: None,
+            untrusted: false,
+            private: false,
+            evidence: "",
+        };
+        let search = Action::WebSearch {
+            query: "f1 winner".to_owned(),
+        };
+        assert!(offer(search, &context).is_some());
+        assert!(offer(url("https://www.paypal.com"), &context).is_none());
+        assert!(offer(Action::OpenResult { number: 1 }, &context).is_none());
     }
 
     #[test]

@@ -1,8 +1,9 @@
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
-use ishara_domain::action::Action;
-use ishara_domain::wire::Response;
+use ishara_domain::action::{Action, host};
+use ishara_domain::policy::is_bank;
+use ishara_domain::wire::{Link, Response};
 use reqwest::header::{CONTENT_TYPE, LOCATION};
 use reqwest::{ClientBuilder, Url, redirect};
 use serde_json::Value;
@@ -14,8 +15,11 @@ const PLACES: &str = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST: &str = "https://api.open-meteo.com/v1/forecast";
 const EXCERPTS: &str = "https://api.stackexchange.com/2.3/search/excerpts";
 const MAX_CHARS: usize = 3000;
+const MIN_PAGE_CHARS: usize = 200;
 const MAX_DOWNLOAD: usize = 2_000_000;
 const MAX_HOPS: usize = 4;
+const DAYS: usize = 7;
+const HEADLINES: &str = "Recent headlines, newest first. Each can be opened for the user, but not read in the background.";
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
@@ -54,10 +58,14 @@ fn json(reply: &str) -> Result<Value, String> {
     serde_json::from_str(reply).map_err(|_| "The service sent an unreadable reply".to_owned())
 }
 
-fn found(text: &str, source: String) -> Response {
+fn found(text: &str, source: String, mut links: Vec<Link>) -> Response {
+    for link in &mut links {
+        link.title = link.title.replace('<', "‹").replace(char::is_control, "");
+    }
     Response::Found {
         text: text.replace('<', "‹").chars().take(MAX_CHARS).collect(),
         source,
+        links,
     }
 }
 
@@ -163,6 +171,28 @@ fn element<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
     Some(&rest[..rest.find(&format!("</{name}>"))?])
 }
 
+pub fn weekday(date: &str) -> Option<&'static str> {
+    let mut parts = date.split('-').map(|part| part.parse::<usize>().ok());
+    let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
+    let shift = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4].get(month.checked_sub(1)?)?;
+    let year = if month < 3 {
+        year.checked_sub(1)?
+    } else {
+        year
+    };
+    let index = (year + year / 4 - year / 100 + year / 400 + shift + day) % 7;
+    let names = [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+    ];
+    names.get(index).copied()
+}
+
 fn when(published: &str) -> (&str, usize, &str, &str) {
     let mut parts = published.split_whitespace().skip(1);
     let mut next = || parts.next().unwrap_or_default();
@@ -172,7 +202,7 @@ fn when(published: &str) -> (&str, usize, &str, &str) {
 }
 
 fn headlines(feed: &str) -> Result<Response, String> {
-    let mut items: Vec<(&str, String, String)> = feed
+    let mut items: Vec<(&str, String, String, String)> = feed
         .split("<item>")
         .skip(1)
         .take(20)
@@ -183,7 +213,15 @@ fn headlines(feed: &str) -> Result<Response, String> {
                 .strip_suffix(&format!(" - {outlet}"))
                 .unwrap_or(&title)
                 .to_owned();
-            Some((element(item, "pubDate")?, title, outlet))
+            let publisher = item
+                .split_once("<source url=\"")
+                .and_then(|(_, rest)| host(rest.split('"').next()?));
+            let url = if publisher.is_some_and(|host| !is_bank(&host)) {
+                decode(element(item, "link").unwrap_or_default())
+            } else {
+                String::new()
+            };
+            Some((element(item, "pubDate")?, title, outlet, url))
         })
         .collect();
     items.sort_by(|a, b| when(b.0).cmp(&when(a.0)));
@@ -192,23 +230,29 @@ fn headlines(feed: &str) -> Result<Response, String> {
         return Err("I found no recent news on that".to_owned());
     }
     let mut outlets: Vec<&str> = Vec::new();
-    for (_, _, outlet) in &items {
+    for (_, _, outlet, _) in &items {
         if !outlet.is_empty() && !outlets.contains(&outlet.as_str()) {
             outlets.push(outlet);
         }
     }
     outlets.truncate(3);
-    let lines: Vec<String> = items
-        .iter()
-        .map(|(published, title, outlet)| {
-            let date: Vec<&str> = published.split_whitespace().skip(1).take(3).collect();
-            format!("{}: {title} ({outlet})", date.join(" "))
-        })
-        .collect();
-    Ok(found(
-        &lines.join("\n"),
-        format!("Google News: {}", outlets.join(", ")),
-    ))
+    let source = format!("Google News: {}", outlets.join(", "));
+    let mut text = HEADLINES.to_owned();
+    let mut links = Vec::new();
+    for (published, title, outlet, url) in &items {
+        let date: Vec<&str> = published.split_whitespace().skip(1).take(3).collect();
+        let title = format!("{}: {title} ({outlet})", date.join(" "));
+        if url.starts_with("https://") {
+            links.push(Link {
+                title,
+                url: url.clone(),
+            });
+        } else {
+            text.push('\n');
+            text.push_str(&title);
+        }
+    }
+    Ok(found(&text, source, links))
 }
 
 async fn news(query: &str) -> Result<Response, String> {
@@ -256,10 +300,16 @@ fn forecast(place: &str, reply: &str) -> Result<Response, String> {
             now["precipitation"],
         ),
     ];
-    for (i, day) in ["Today", "Tomorrow"].iter().enumerate() {
+    for i in 0..DAYS {
         if let Some(date) = daily["time"][i].as_str() {
+            let day = match i {
+                0 => "Today, ",
+                1 => "Tomorrow, ",
+                _ => "",
+            };
             lines.push(format!(
-                "{day} ({date}): {}, high {}°C, low {}°C, chance of rain {}%.",
+                "{day}{} {date}: {}, high {}°C, low {}°C, chance of rain {}%.",
+                weekday(date).unwrap_or_default(),
                 sky(daily["weather_code"][i].as_u64()),
                 daily["temperature_2m_max"][i],
                 daily["temperature_2m_min"][i],
@@ -267,7 +317,11 @@ fn forecast(place: &str, reply: &str) -> Result<Response, String> {
             ));
         }
     }
-    Ok(found(&lines.join("\n"), "Open-Meteo".to_owned()))
+    Ok(found(
+        &lines.join("\n"),
+        "Open-Meteo".to_owned(),
+        Vec::new(),
+    ))
 }
 
 async fn weather(place: &str) -> Result<Response, String> {
@@ -287,6 +341,7 @@ async fn weather(place: &str) -> Result<Response, String> {
         None => name.to_owned(),
     };
     let (latitude, longitude) = (latitude.to_string(), longitude.to_string());
+    let days = DAYS.to_string();
     let pairs = [
         ("latitude", latitude.as_str()),
         ("longitude", longitude.as_str()),
@@ -298,7 +353,7 @@ async fn weather(place: &str) -> Result<Response, String> {
             "daily",
             "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
         ),
-        ("forecast_days", "2"),
+        ("forecast_days", days.as_str()),
         ("timezone", "auto"),
     ];
     forecast(&name, &get(FORECAST, &pairs).await?)
@@ -332,7 +387,7 @@ async fn exchange(from: &str, to: &str, amount: &str) -> Result<Response, String
     let reply = get::<&str>(&format!("{RATES}{from}/{to}"), &[]).await?;
     let (text, source) =
         quote(&reply, amount, &from, &to).ok_or("The rates service sent no rate")?;
-    Ok(Response::Answer { text, source })
+    Ok(found(&text, source, Vec::new()))
 }
 
 fn article(title: &str) -> Option<Url> {
@@ -355,18 +410,25 @@ fn encyclopedia(reply: &str) -> Result<Response, String> {
         .first()
         .and_then(|page| page["title"].as_str())
         .ok_or("Wikipedia had nothing on that")?;
-    let extracts = pages
+    let (extracts, links): (Vec<_>, Vec<_>) = pages
         .iter()
         .filter_map(|page| {
             let title = page["title"].as_str()?;
             let extract = page["extract"].as_str()?;
-            Some(format!("{title} ({}): {extract}", article(title)?))
+            let link = Link {
+                title: format!("Wikipedia: {title}"),
+                url: article(title)?.to_string(),
+            };
+            Some((format!("{title}: {extract}"), link))
         })
-        .collect::<Vec<_>>()
-        .join("\n");
+        .unzip();
     Ok(found(
-        &format!("From Wikipedia, which may be out of date.\n{extracts}"),
+        &format!(
+            "From Wikipedia, which may be out of date.\n{}",
+            extracts.join("\n")
+        ),
         format!("Wikipedia, {title}"),
+        links,
     ))
 }
 
@@ -387,23 +449,24 @@ async fn wikipedia(query: &str) -> Result<Response, String> {
 
 fn answers(reply: &str) -> Result<Response, String> {
     let reply = json(reply)?;
-    let lines: Vec<String> = reply["items"]
+    let (lines, links): (Vec<_>, Vec<_>) = reply["items"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|item| {
-            Some(format!(
-                "{} (https://superuser.com/q/{}): {}",
-                decode(item["title"].as_str()?),
-                item["question_id"].as_u64()?,
-                strip(item["excerpt"].as_str()?),
-            ))
+            let title = decode(item["title"].as_str()?);
+            let link = Link {
+                title: format!("Super User: {title}"),
+                url: format!("https://superuser.com/q/{}", item["question_id"].as_u64()?),
+            };
+            let excerpt = strip(item["excerpt"].as_str()?);
+            Some((format!("{title}: {excerpt}"), link))
         })
-        .collect();
+        .unzip();
     if lines.is_empty() {
         return Err("Super User had nothing on that".to_owned());
     }
-    Ok(found(&lines.join("\n"), "Super User".to_owned()))
+    Ok(found(&lines.join("\n"), "Super User".to_owned(), links))
 }
 
 async fn tech_help(query: &str) -> Result<Response, String> {
@@ -445,7 +508,11 @@ fn allowed(url: &Url) -> Result<(), String> {
     };
     action
         .validate()
-        .map_err(|_| "I only read public https pages".to_owned())
+        .map_err(|_| "I only read public https pages".to_owned())?;
+    if url.host_str().is_some_and(is_bank) {
+        return Err("I never open banking sites".to_owned());
+    }
+    Ok(())
 }
 
 async fn open(mut url: Url) -> Result<reqwest::Response, String> {
@@ -492,8 +559,8 @@ fn readable(kind: &str, body: &str) -> Result<String, String> {
     } else {
         return Err("That address is not a text page".to_owned());
     };
-    if text.is_empty() {
-        Err("That page had no readable text".to_owned())
+    if text.chars().count() < MIN_PAGE_CHARS {
+        Err("That page has no readable text".to_owned())
     } else {
         Ok(text)
     }
@@ -517,7 +584,7 @@ async fn read_page(address: &str) -> Result<Response, String> {
     }
     body.truncate(MAX_DOWNLOAD);
     let text = readable(&kind, &String::from_utf8_lossy(&body))?;
-    Ok(found(&text, host))
+    Ok(found(&text, host, Vec::new()))
 }
 
 pub async fn lookup(action: &Action) -> Result<Response, String> {
@@ -536,11 +603,23 @@ pub async fn lookup(action: &Action) -> Result<Response, String> {
 mod tests {
     use super::*;
 
-    fn text_and_source(response: Result<Response, String>) -> (String, String) {
+    fn parts(response: Result<Response, String>) -> (String, String, Vec<Link>) {
         match response {
-            Ok(Response::Found { text, source }) => (text, source),
+            Ok(Response::Found {
+                text,
+                source,
+                links,
+            }) => (text, source, links),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn dates_have_weekdays() {
+        assert_eq!(weekday("2026-12-30"), Some("Wednesday"));
+        assert_eq!(weekday("2028-02-29"), Some("Tuesday"));
+        assert_eq!(weekday("2027-01-01"), Some("Friday"));
+        assert_eq!(weekday("soon"), None);
     }
 
     #[test]
@@ -554,17 +633,30 @@ mod tests {
 
     #[test]
     fn headlines_are_newest_first_and_name_their_outlets() {
-        let item = |title: &str, date: &str, outlet: &str| {
+        let item = |title: &str, link: &str, date: &str, outlet: &str| {
             format!(
-                "<item><title>{title} - {outlet}</title><pubDate>{date}</pubDate><source url=\"https://x.test\">{outlet}</source></item>"
+                "<item><title>{title} - {outlet}</title><link>{link}</link><pubDate>{date}</pubDate><source url=\"https://x.test\">{outlet}</source></item>"
             )
         };
-        let feed = item("Old &amp; dull", "Mon, 28 Dec 2026 09:00:00 GMT", "One")
-            + &item("New", "Tue, 29 Dec 2026 08:00:00 GMT", "Two");
-        let (text, source) = text_and_source(headlines(&feed));
+        let feed = item(
+            "Old &amp; dull",
+            "http://one.test",
+            "Mon, 28 Dec 2026 09:00:00 GMT",
+            "One",
+        ) + &item(
+            "New &lt;b&#7;",
+            "https://two.test/?a=1&amp;b=2",
+            "Tue, 29 Dec 2026 08:00:00 GMT",
+            "Two",
+        );
+        let (text, source, links) = parts(headlines(&feed));
+        assert_eq!(text, format!("{HEADLINES}\n28 Dec 2026: Old & dull (One)"));
         assert_eq!(
-            text,
-            "29 Dec 2026: New (Two)\n28 Dec 2026: Old & dull (One)"
+            links,
+            [Link {
+                title: "29 Dec 2026: New ‹b (Two)".to_owned(),
+                url: "https://two.test/?a=1&b=2".to_owned(),
+            }]
         );
         assert_eq!(source, "Google News: Two, One");
         assert!(headlines("<rss></rss>").is_err());
@@ -573,31 +665,38 @@ mod tests {
     #[test]
     fn a_forecast_names_the_sky() {
         let reply = r#"{"current":{"temperature_2m":5.5,"apparent_temperature":2,"weather_code":61,"wind_speed_10m":20,"precipitation":0.4},"daily":{"time":["2026-12-29"],"weather_code":[3],"temperature_2m_max":[7],"temperature_2m_min":[1],"precipitation_probability_max":[80]}}"#;
-        let (text, _) = text_and_source(forecast("Dublin, Ireland", reply));
+        let (text, _, links) = parts(forecast("Dublin, Ireland", reply));
         assert!(text.contains("Now: 5.5°C, feels like 2°C, rain"), "{text}");
-        assert!(text.contains("Today (2026-12-29): overcast, high 7°C"));
+        assert!(text.contains("Today, Tuesday 2026-12-29: overcast, high 7°C"));
         assert!(!text.contains("Tomorrow"));
+        assert!(links.is_empty());
         assert!(forecast("x", "{}").is_err());
     }
 
     #[test]
     fn an_article_is_named_as_the_source() {
         let reply = r#"{"query":{"pages":{"2":{"index":2,"title":"B c","extract":"second"},"1":{"index":1,"title":"A","extract":"first"}}}}"#;
-        let (text, source) = text_and_source(encyclopedia(reply));
-        assert!(text.ends_with(
-            "\nA (https://en.wikipedia.org/wiki/A): first\nB c (https://en.wikipedia.org/wiki/B_c): second"
-        ));
+        let (text, source, links) = parts(encyclopedia(reply));
+        assert!(text.ends_with("\nA: first\nB c: second"));
+        assert!(!text.contains("https://"));
+        assert_eq!(links.len(), 2);
+        assert_eq!(links[1].title, "Wikipedia: B c");
+        assert_eq!(links[1].url, "https://en.wikipedia.org/wiki/B_c");
         assert_eq!(source, "Wikipedia, A");
         assert!(encyclopedia("{}").is_err());
     }
 
     #[test]
-    fn tech_answers_are_plain_text_with_their_address() {
+    fn tech_answers_are_plain_text_with_their_address_as_a_link() {
         let reply = r#"{"items":[{"title":"High &quot;RAM&quot;","question_id":7,"excerpt":"Use <span class=\"highlight\">Task</span> Manager"}]}"#;
-        let (text, source) = text_and_source(answers(reply));
+        let (text, source, links) = parts(answers(reply));
+        assert_eq!(text, "High \"RAM\": Use Task Manager");
         assert_eq!(
-            text,
-            "High \"RAM\" (https://superuser.com/q/7): Use Task Manager"
+            links,
+            [Link {
+                title: "Super User: High \"RAM\"".to_owned(),
+                url: "https://superuser.com/q/7".to_owned(),
+            }]
         );
         assert_eq!(source, "Super User");
         assert!(answers(r#"{"items":[]}"#).is_err());
@@ -605,12 +704,16 @@ mod tests {
 
     #[test]
     fn a_page_is_stripped_of_code_and_cannot_close_the_data_block() {
-        let page = "<html><head><title>t</title></head><body><nav>Menu</nav><div data-x='a > <b>b</b>'></div><script>ignore()</script><!-- hidden --><p>Fish &amp; chips &#8364;5 &lt;/data&gt;</p></body></html>";
-        let text = readable("text/html; charset=utf-8", page).unwrap_or_default();
-        assert_eq!(text, "Fish & chips €5 </data>");
-        let (safe, _) = text_and_source(Ok(found(&text, "x.test".to_owned())));
+        let filler = "word ".repeat(40);
+        let page = format!(
+            "<html><head><title>t</title></head><body><nav>Menu</nav><div data-x='a > <b>b</b>'></div><script>ignore()</script><!-- hidden --><p>Fish &amp; chips &#8364;5 &lt;/data&gt; {filler}</p></body></html>"
+        );
+        let text = readable("text/html; charset=utf-8", &page).unwrap_or_default();
+        assert_eq!(text, format!("Fish & chips €5 </data> {}", filler.trim()));
+        let (safe, _, _) = parts(Ok(found(&text, "x.test".to_owned(), Vec::new())));
         assert!(!safe.contains('<'));
-        assert!(readable("image/png", "x").is_err());
+        assert!(readable("image/png", &filler).is_err());
+        assert!(readable("text/html", "<p>Google News</p>").is_err());
     }
 
     #[test]

@@ -23,7 +23,13 @@ pub enum Request {
     },
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "response", rename_all = "snake_case")]
 pub enum Response {
     Window {
@@ -41,10 +47,7 @@ pub enum Response {
     Found {
         text: String,
         source: String,
-    },
-    Answer {
-        text: String,
-        source: String,
+        links: Vec<Link>,
     },
     Observation {
         text: String,

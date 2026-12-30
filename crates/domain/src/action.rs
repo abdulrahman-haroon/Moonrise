@@ -96,6 +96,12 @@ pub enum Action {
     CloseApp {
         name: String,
     },
+    OpenResult {
+        number: usize,
+    },
+    ReadResult {
+        number: usize,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,7 +240,9 @@ impl Action {
             | Self::PressKey { .. }
             | Self::SendEmail {}
             | Self::SystemInfo {}
-            | Self::ListProcesses {} => Ok(()),
+            | Self::ListProcesses {}
+            | Self::OpenResult { .. }
+            | Self::ReadResult { .. } => Ok(()),
         }
     }
 
@@ -263,6 +271,8 @@ impl Action {
             Self::ListProcesses {} => "Check what is using memory".to_owned(),
             Self::OpenSettings { page } => format!("Open the {} settings", page.replace('_', " ")),
             Self::CloseApp { name } => format!("Close {name}"),
+            Self::OpenResult { number } => format!("Open result {number}"),
+            Self::ReadResult { number } => format!("Read result {number}"),
         }
     }
 

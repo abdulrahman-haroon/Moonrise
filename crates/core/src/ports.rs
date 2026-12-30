@@ -4,13 +4,37 @@ use ishara_domain::action::Action;
 use ishara_domain::wire::{Request, Response};
 use serde::Serialize;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Turn {
+    User(String),
+    Call {
+        action: Action,
+        result: String,
+        data: bool,
+    },
+    Reply(String),
+    Hint(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Answered,
+    Question,
+    GaveUp,
+}
+
 pub trait Planner: Send {
     fn next(
         &mut self,
-        goal: &str,
-        history: &[String],
+        history: &[Turn],
         screen: &str,
     ) -> impl Future<Output = Result<Vec<Action>, String>> + Send;
+
+    fn judge(
+        &mut self,
+        goal: &str,
+        reply: &str,
+    ) -> impl Future<Output = Result<Outcome, String>> + Send;
 
     fn read(
         &mut self,

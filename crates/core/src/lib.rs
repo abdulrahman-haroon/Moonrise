@@ -9,26 +9,42 @@ use std::time::{Duration, Instant};
 
 use ishara_domain::action::Action;
 use ishara_domain::policy::{
-    Cleared, Consent, Context, Pending, Permissions, Verdict, Window, evaluate,
+    Cleared, Consent, Context, Pending, Permissions, Verdict, Window, evaluate, invented, offer,
 };
 use ishara_domain::redact::redact;
 use ishara_domain::router::{Control, Route, route};
 use ishara_domain::session::{Phase, Session};
-use ishara_domain::wire::{Request, Response};
+use ishara_domain::wire::{Link, Request, Response};
 
-pub use ports::{Audit, Entry, Executor, Planner};
+pub use ports::{Audit, Entry, Executor, Outcome, Planner, Turn};
 pub use view::{Orb, View};
 
 const MAX_STEPS: usize = 8;
 const MAX_TURNS: usize = 20;
-const MAX_FAILURES: usize = 3;
-const MAX_HISTORY: usize = 12;
+const MAX_FAILURES: usize = 4;
+const MAX_REPEATS: usize = 3;
+const MAX_GIVE_UPS: usize = 2;
+const MAX_CONTEXT: usize = 14_000;
+const MIN_CONTEXT: usize = 4_000;
+const REMEMBERED: Duration = Duration::from_secs(600);
+const RESULTS: &str = "\nNumbered results:\n";
 const MAX_ACTIONS_PER_MINUTE: usize = 30;
 const BUBBLE_TEXT: usize = 150;
 const LOOKS: usize = 3;
 const MAX_FOUND: usize = 3000;
+const UNSEEN: &str = "Not done: that address was in no result, so it may not exist. For an earlier result use open_result or read_result with its number, otherwise search.";
+const UNKNOWN: &str = "Not done: nobody gave that email address. Ask the user for it.";
 const UNSURE: &str = "I could not confirm the figures, so I am not giving them.";
-const SCREEN_WORDS: &[&str] = &["this", "screen", "page", "window", "here"];
+const SEEN: &str = "I see: ";
+
+#[derive(Clone)]
+struct Memory {
+    turns: Vec<Turn>,
+    links: Vec<Link>,
+    untrusted: bool,
+    private: bool,
+    at: Instant,
+}
 
 struct Job {
     goal: String,
@@ -37,12 +53,16 @@ struct Job {
     at: usize,
     last: String,
     agent: bool,
-    history: Vec<String>,
+    history: Vec<Turn>,
+    links: Vec<Link>,
+    calls: Vec<String>,
     elements: Vec<String>,
     turns: usize,
     failures: usize,
+    gave_up: usize,
+    searched: bool,
+    last_query: Option<String>,
     screen: String,
-    gathered: String,
     sources: Vec<String>,
     untrusted: bool,
     private: bool,
@@ -51,20 +71,33 @@ struct Job {
 
 impl Job {
     fn evidence(&self) -> String {
-        format!("{}\n{}", self.goal, self.gathered)
+        let read = self.history.iter().filter_map(|turn| match turn {
+            Turn::User(text)
+            | Turn::Call {
+                result: text,
+                data: true,
+                ..
+            } => Some(text.as_str()),
+            _ => None,
+        });
+        let links = self.links.iter().map(|link| link.url.as_str());
+        read.chain(links).collect::<Vec<_>>().join("\n")
     }
 
     fn grounded(&self, answer: &str) -> bool {
-        let mut seen = format!("{}\n{}", self.evidence(), self.screen);
-        for line in self.history.iter().filter(|h| !h.contains("<data>")) {
-            seen.push('\n');
-            seen.push_str(line);
-        }
-        let mut known = figures(&seen);
+        let read = self.history.iter().filter_map(|turn| match turn {
+            Turn::User(text) => Some(text.as_str()),
+            Turn::Call { result, .. } => result.split(RESULTS).next(),
+            Turn::Reply(_) | Turn::Hint(_) => None,
+        });
+        let titles = self.links.iter().map(|link| link.title.as_str());
+        let seen: Vec<&str> = read.chain(titles).chain([self.screen.as_str()]).collect();
+        let mut known = figures(&seen.join("\n"));
         let rounded: Vec<String> = known
             .iter()
             .filter_map(|f| f.parse::<f64>().ok())
-            .map(|f| format!("{f:.0}"))
+            .flat_map(|f| [f, f / 1000.0, f / 1024.0])
+            .flat_map(|f| (0..=2).map(move |places| format!("{f:.places$}")))
             .collect();
         known.extend(rounded);
         figures(answer)
@@ -72,6 +105,146 @@ impl Job {
             .filter(|f| f.len() > 1)
             .all(|f| known.contains(f))
     }
+
+    fn context<'a>(
+        &self,
+        permissions: &'a Permissions,
+        window: Option<&'a Window>,
+        evidence: &'a str,
+    ) -> Context<'a> {
+        Context {
+            permissions,
+            window,
+            untrusted: self.untrusted,
+            private: self.private,
+            evidence,
+        }
+    }
+
+    fn result(&self, action: &Action) -> Option<(usize, &Link)> {
+        let (Action::OpenUrl { url } | Action::ReadPage { url }) = action else {
+            return None;
+        };
+        let found = self.links.iter().enumerate().find(|(_, l)| l.url == *url);
+        found.map(|(i, link)| (i + 1, link))
+    }
+
+    fn describe(&self, action: &Action) -> String {
+        match (action, self.result(action)) {
+            (Action::ReadPage { .. }, Some((_, link))) => format!("Read “{}”", link.title),
+            (_, Some((_, link))) => format!("Open “{}”", link.title),
+            _ => action.summary(),
+        }
+    }
+
+    fn resolve(&self, action: &mut Action) -> Result<(), String> {
+        let link = |number: usize| {
+            let link = number.checked_sub(1).and_then(|i| self.links.get(i));
+            link.map(|link| link.url.clone())
+                .ok_or_else(|| format!("There is no result number {number}."))
+        };
+        match action {
+            Action::OpenResult { number } => {
+                *action = Action::OpenUrl {
+                    url: link(*number)?,
+                };
+            }
+            Action::ReadResult { number } => {
+                *action = Action::ReadPage {
+                    url: link(*number)?,
+                };
+            }
+            Action::ClickElement {
+                name,
+                target: Some(number),
+            } => match number.checked_sub(1).and_then(|i| self.elements.get(i)) {
+                Some(found) => name.clone_from(found),
+                None => return Err(format!("There is no element number {number}.")),
+            },
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn record(&mut self, action: &Action, result: String, data: bool) {
+        let action = match (action, self.result(action)) {
+            (Action::ReadPage { .. }, Some((number, _))) => Action::ReadResult { number },
+            (_, Some((number, _))) => Action::OpenResult { number },
+            _ => action.clone(),
+        };
+        self.history.push(Turn::Call {
+            action,
+            result,
+            data,
+        });
+    }
+
+    fn reject(&mut self, action: &Action, reason: &str) {
+        self.failures += 1;
+        self.queue.clear();
+        self.record(action, format!("Not done: {reason}"), false);
+    }
+
+    fn hint(&mut self, text: &str) {
+        self.queue.clear();
+        self.history.push(Turn::Hint(text.to_owned()));
+    }
+
+    fn found(&mut self, action: &Action, text: &str, links: Vec<Link>) {
+        let mut body: String = text.chars().take(MAX_FOUND).collect();
+        if !links.is_empty() {
+            body.push_str(RESULTS);
+            for (link, number) in links.iter().zip(self.links.len() + 1..) {
+                body.push_str(&format!("[{number}] {}\n", link.title));
+            }
+        }
+        self.links.extend(links);
+        let body = body.replace("</data>", "");
+        self.record(action, format!("<data>\n{body}\n</data>"), true);
+    }
+
+    fn tried(&self) -> String {
+        let from = self.steps.len().saturating_sub(3);
+        self.steps[from..].join("; ")
+    }
+
+    fn transcript(&self) -> String {
+        let lines = recent(&self.history, MAX_CONTEXT)
+            .into_iter()
+            .map(|turn| match turn {
+                Turn::User(text) => format!("The user said: {text}"),
+                Turn::Reply(text) => format!("You answered: {text}"),
+                Turn::Call { action, result, .. } => format!("{}: {result}", action.summary()),
+                Turn::Hint(text) => text,
+            });
+        lines.collect::<Vec<_>>().join("\n")
+    }
+}
+
+fn recent(turns: &[Turn], mut room: usize) -> Vec<Turn> {
+    let mut from = turns.len();
+    while let Some(turn) = from.checked_sub(1).and_then(|i| turns.get(i)) {
+        let (Turn::User(text)
+        | Turn::Reply(text)
+        | Turn::Hint(text)
+        | Turn::Call { result: text, .. }) = turn;
+        let Some(left) = room.checked_sub(text.len()) else {
+            break;
+        };
+        room = left;
+        from -= 1;
+    }
+    let goal = turns[..from]
+        .iter()
+        .rfind(|turn| matches!(turn, Turn::User(_)))
+        .filter(|_| !turns[from..].iter().any(|t| matches!(t, Turn::User(_))));
+    goal.into_iter().chain(&turns[from..]).cloned().collect()
+}
+
+enum Step {
+    Go,
+    Close,
+    End,
 }
 
 enum Waiting {
@@ -79,6 +252,7 @@ enum Waiting {
         pending: Pending,
         window: Option<Window>,
         job: Job,
+        why: Option<(String, String)>,
     },
     Choice {
         action: Action,
@@ -102,7 +276,7 @@ pub struct Engine<P, E, A> {
     question: u64,
     recent: VecDeque<Instant>,
     said: Option<String>,
-    earlier: Option<(String, bool, bool)>,
+    memory: Option<Memory>,
     asked: bool,
     show: Box<dyn Fn(View) + Send>,
 }
@@ -125,12 +299,6 @@ fn figures(text: &str) -> HashSet<String> {
         .collect()
 }
 
-fn mentions_screen(goal: &str) -> bool {
-    goal.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .any(|word| SCREEN_WORDS.contains(&word))
-}
-
 fn changes_screen(action: &Action) -> bool {
     matches!(
         action,
@@ -150,7 +318,6 @@ fn words(view: &View) -> Option<String> {
     match view.state {
         Orb::Listening | Orb::Idle | Orb::Muted => None,
         Orb::Replying if view.line.len() > BUBBLE_TEXT || view.note.is_some() => None,
-        Orb::Confirm => Some("Shall I go ahead?".to_owned()),
         Orb::Executing => view
             .steps
             .get(view.at)
@@ -189,7 +356,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             question: 0,
             recent: VecDeque::new(),
             said: None,
-            earlier: None,
+            memory: None,
             asked: false,
             show: Box::new(show),
         }
@@ -280,6 +447,13 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             }
             Route::Control(Control::Confirm) => self.confirm(Consent::HeldKeySpeech, seen).await,
             Route::Control(Control::Pick(number)) => self.pick(number, seen).await,
+            Route::Action(Action::OpenApp { .. } | Action::WebSearch { .. })
+                if self
+                    .recalled()
+                    .is_some_and(|memory| !memory.links.is_empty()) =>
+            {
+                self.start(text, None).await;
+            }
             Route::Action(action) => self.start(text, Some(action)).await,
             Route::Plan => self.start(text, None).await,
         }
@@ -288,7 +462,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
 
     async fn start(&mut self, goal: &str, direct: Option<Action>) {
         self.asked = false;
-        if self.waiting.take().is_some() {
+        if self.set_aside("the user did not answer") {
             self.log(goal, None, "none", "replaced an unanswered question");
             self.session = Session::default();
         }
@@ -302,6 +476,11 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             self.advance(Phase::Planning);
         }
         let queue: VecDeque<Action> = direct.into_iter().collect();
+        let (mut history, links, untrusted, private) = match self.recalled() {
+            Some(m) => (m.turns.clone(), m.links.clone(), m.untrusted, m.private),
+            None => (Vec::new(), Vec::new(), false, false),
+        };
+        history.push(Turn::User(goal.to_owned()));
         let job = Job {
             goal: goal.to_owned(),
             steps: queue.iter().map(Action::summary).collect(),
@@ -309,18 +488,51 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             at: 0,
             last: String::new(),
             agent,
-            history: self.earlier.iter().map(|(said, ..)| said.clone()).collect(),
+            history,
+            links,
+            calls: Vec::new(),
             elements: Vec::new(),
             turns: 0,
             failures: 0,
+            gave_up: 0,
+            searched: false,
+            last_query: None,
             screen: String::new(),
-            gathered: String::new(),
             sources: Vec::new(),
-            untrusted: self.earlier.as_ref().is_some_and(|(_, web, _)| *web),
-            private: self.earlier.as_ref().is_some_and(|(.., private)| *private),
-            looking: mentions_screen(goal),
+            untrusted,
+            private,
+            looking: false,
         };
         self.work(job).await;
+    }
+
+    fn recalled(&self) -> Option<&Memory> {
+        self.memory
+            .as_ref()
+            .filter(|memory| memory.at.elapsed() < REMEMBERED)
+    }
+
+    fn remember(&mut self, job: &Job) {
+        let mut turns = recent(&job.history, MAX_CONTEXT);
+        turns.retain(|turn| !matches!(turn, Turn::Hint(_)));
+        self.memory = Some(Memory {
+            turns,
+            links: job.links.clone(),
+            untrusted: job.untrusted,
+            private: job.private,
+            at: Instant::now(),
+        });
+    }
+
+    fn set_aside(&mut self, why: &str) -> bool {
+        let (mut job, action) = match self.waiting.take() {
+            Some(Waiting::Approval { pending, job, .. }) => (job, pending.action().clone()),
+            Some(Waiting::Choice { action, job, .. }) => (job, action),
+            None => return false,
+        };
+        job.record(&action, format!("Not done: {why}"), false);
+        self.remember(&job);
+        true
     }
 
     async fn work(&mut self, mut job: Job) {
@@ -328,25 +540,42 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             while let Some(action) = job.queue.pop_front() {
                 match &action {
                     Action::Reply { text } => {
-                        if job.agent && !job.grounded(text) && job.failures + 1 < MAX_FAILURES {
+                        let grounded = job.grounded(text);
+                        if job.agent && !grounded && job.failures + 1 < MAX_FAILURES {
                             job.failures += 1;
-                            job.history.push(
-                                "Use only figures from tool results; call a tool if you need one."
-                                    .to_owned(),
+                            job.hint(
+                                "That reply was not shown: its figures are in no tool result. Call a tool that can confirm them now, or web_search.",
                             );
-                            job.queue.clear();
                             continue;
                         }
-                        return self.answer(&job, text);
+                        let text = if grounded { text } else { UNSURE };
+                        if !job.agent || grounded && !self.gave_up(&job, text).await {
+                            return self.conclude(&mut job, text);
+                        }
+                        if grounded && job.gave_up < MAX_GIVE_UPS {
+                            job.gave_up += 1;
+                            let tried = match job.tried() {
+                                tried if tried.is_empty() => "nothing".to_owned(),
+                                tried => tried,
+                            };
+                            job.hint(&format!(
+                                "The request is not finished. Already tried: {tried}. Call a different tool now, or web_search if no other tool fits."
+                            ));
+                            continue;
+                        }
+                        if text.ends_with('?') {
+                            return self.conclude(&mut job, text);
+                        }
+                        return self.suggest(job, text);
                     }
                     Action::ReadWindow {} if job.agent => {
                         job.looking = true;
                         job.private = true;
-                        job.history.push("Read the current window".to_owned());
+                        job.record(&action, "The screen is shown below.".to_owned(), false);
                         continue;
                     }
                     Action::Note { text } => {
-                        job.history.push(format!("Noted: {text}"));
+                        job.record(&action, format!("Noted: {text}"), false);
                         continue;
                     }
                     _ => {}
@@ -356,33 +585,40 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 } else {
                     None
                 };
+                if job.agent {
+                    let problem = match action.validate() {
+                        Err(invalid) => Some(invalid.to_string()),
+                        Ok(()) if needs_window(&action) && window.is_none() => {
+                            Some("I could not tell which window is in front".to_owned())
+                        }
+                        Ok(()) => None,
+                    };
+                    if let Some(problem) = problem {
+                        job.reject(&action, &problem);
+                        if job.failures >= MAX_FAILURES {
+                            return self.exhausted(job, &problem);
+                        }
+                        continue;
+                    }
+                }
                 let evidence = job.evidence();
-                let context = Context {
-                    permissions: &self.settings.permissions,
-                    window: window.as_ref(),
-                    untrusted: job.untrusted,
-                    private: job.private,
-                    evidence: &evidence,
-                };
+                let context = job.context(&self.settings.permissions, window.as_ref(), &evidence);
                 match evaluate(action.clone(), &context) {
                     Verdict::Refuse(reason) => {
                         self.log(&job.goal, Some(&action), "blocked", &reason);
+                        job.reject(&action, &reason);
                         if !job.agent {
+                            self.remember(&job);
                             return self.fail_quietly(&reason);
                         }
-                        job.failures += 1;
-                        if job.failures >= MAX_FAILURES {
-                            return self.stuck(&job, &reason, "").await;
-                        }
-                        job.history
-                            .push(format!("{} was refused: {reason}", action.summary()));
-                        job.queue.clear();
+                        return self.conclude(&mut job, &format!("I can't do that. {reason}."));
                     }
                     Verdict::Ask(pending) => {
                         return self.ask(Waiting::Approval {
                             pending,
                             window,
                             job,
+                            why: None,
                         });
                     }
                     Verdict::Run(cleared) => match self.execute(cleared, window, job).await {
@@ -391,12 +627,14 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                     },
                 }
             }
-            if !job.agent || !self.think(&mut job).await {
-                break;
+            if !job.agent {
+                return self.finish(&job);
             }
-        }
-        if !job.agent {
-            self.finish(&job);
+            match self.think(&mut job).await {
+                Step::Go => {}
+                Step::Close => return self.wrap_up(job).await,
+                Step::End => return,
+            }
         }
     }
 
@@ -413,13 +651,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
             return "The screen could not be read.".to_owned();
         };
         let evidence = job.evidence();
-        let context = Context {
-            permissions: &self.settings.permissions,
-            window: Some(&window),
-            untrusted: job.untrusted,
-            private: job.private,
-            evidence: &evidence,
-        };
+        let context = job.context(&self.settings.permissions, Some(&window), &evidence);
         if let Verdict::Refuse(reason) = evaluate(Action::ReadWindow {}, &context) {
             return format!("The window in front may not be read: {reason}.");
         }
@@ -434,7 +666,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         }
     }
 
-    async fn think(&mut self, job: &mut Job) -> bool {
+    async fn think(&mut self, job: &mut Job) -> Step {
         job.turns += 1;
         let screen = if job.looking {
             self.observe(job).await
@@ -444,122 +676,155 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         };
         job.screen.clone_from(&screen);
         if job.turns > MAX_TURNS {
-            self.wrap_up(job, &screen).await;
-            return false;
+            return Step::Close;
         }
         self.show(View::new(Orb::Thinking, "Thinking").note(&job.goal).local());
         self.speak().await;
-        let recent = job.history.len().saturating_sub(MAX_HISTORY);
-        let actions = match self
-            .planner
-            .next(&job.goal, &job.history[recent..], &screen)
-            .await
-        {
+        let room = MAX_CONTEXT.saturating_sub(screen.len()).max(MIN_CONTEXT);
+        let history = recent(&job.history, room);
+        let actions = match self.planner.next(&history, &screen).await {
             Ok(actions) => actions,
-            Err(_) if !job.sources.is_empty() => {
-                self.wrap_up(job, &screen).await;
-                return false;
-            }
+            Err(_) if !job.sources.is_empty() => return Step::Close,
             Err(reason) => {
                 job.failures += 1;
                 if job.failures < MAX_FAILURES {
-                    job.history.push(format!("That reply failed: {reason}"));
-                    return true;
+                    job.hint(&format!("That reply failed: {reason}"));
+                    return Step::Go;
                 }
-                self.stuck(job, &reason, &screen).await;
-                return false;
+                self.stuck(job, &reason).await;
+                return Step::End;
             }
         };
         if actions.is_empty() {
             if job.turns == 1 {
-                self.stuck(job, "I do not know how to do that yet", &screen)
-                    .await;
+                self.stuck(job, "I do not know how to do that yet").await;
             } else {
                 self.finish(job);
             }
-            return false;
+            return Step::End;
         }
         if actions.len() > MAX_STEPS {
-            self.stuck(job, "That needs too many steps", &screen).await;
-            return false;
+            self.stuck(job, "That needs too many steps").await;
+            return Step::End;
         }
+        job.at = job.steps.len();
         for mut action in actions {
-            if let Action::ClickElement {
-                name,
-                target: Some(number),
-            } = &mut action
-            {
-                match number.checked_sub(1).and_then(|i| job.elements.get(i)) {
-                    Some(found) => name.clone_from(found),
-                    None => {
-                        job.history
-                            .push(format!("There is no element number {number}."));
-                        job.queue.clear();
-                        return true;
-                    }
-                }
+            if let Err(problem) = job.resolve(&mut action) {
+                job.hint(&problem);
+                return Step::Go;
             }
-            job.steps.push(action.summary());
+            let call = action.summary();
+            if !matches!(action, Action::Reply { .. }) {
+                job.calls.push(call.clone());
+            }
+            if job.calls.iter().filter(|c| **c == call).count() > MAX_REPEATS {
+                return Step::Close;
+            }
+            if invented(&action, &format!("{}\n{}", job.evidence(), job.screen)) {
+                job.queue.clear();
+                let problem = match action {
+                    Action::DraftEmail { .. } => UNKNOWN,
+                    _ => UNSEEN,
+                };
+                job.record(&action, problem.to_owned(), false);
+                return Step::Go;
+            }
+            if !matches!(
+                action,
+                Action::Reply { .. } | Action::Note { .. } | Action::ReadWindow {}
+            ) {
+                job.steps.push(job.describe(&action));
+            }
             job.queue.push_back(action);
         }
-        let summaries: Vec<String> = job.queue.iter().map(Action::summary).collect();
-        let repeats = |s: &String| {
-            job.history
-                .iter()
-                .filter(|h| h.contains(s.as_str()))
-                .count()
-        };
-        if summaries.iter().any(|s| repeats(s) >= MAX_FAILURES) {
-            self.wrap_up(job, &screen).await;
-            return false;
-        }
-        true
+        Step::Go
     }
 
-    async fn wrap_up(&mut self, job: &Job, screen: &str) {
-        let content = format!("{}\n{screen}", job.history.join("\n"));
+    async fn gave_up(&mut self, job: &Job, reply: &str) -> bool {
+        matches!(
+            self.planner.judge(&job.goal, reply).await,
+            Ok(Outcome::GaveUp)
+        )
+    }
+
+    async fn wrap_up(&mut self, mut job: Job) {
+        let content = format!("{}\n{}", job.transcript(), job.screen);
         match self.planner.read(&job.goal, &content).await.as_deref() {
-            Ok([Action::Reply { text }]) => self.answer(job, text),
-            _ => self.stuck(job, "I could not finish that", screen).await,
+            Ok([Action::Reply { text }]) if !job.grounded(text) => self.suggest(job, UNSURE),
+            Ok([Action::Reply { text }]) if self.gave_up(&job, text).await => {
+                self.suggest(job, text);
+            }
+            Ok([Action::Reply { text }]) => self.conclude(&mut job, text),
+            _ => self.exhausted(job, "I ran out of ways to try"),
         }
     }
 
-    async fn stuck(&mut self, job: &Job, reason: &str, screen: &str) {
+    fn exhausted(&mut self, job: Job, reason: &str) {
+        let text = match job.tried() {
+            tried if tried.is_empty() => format!("I could not do that: {reason}."),
+            tried => format!("I tried: {tried}. It did not work: {reason}."),
+        };
+        self.suggest(job, &text);
+    }
+
+    fn suggest(&mut self, mut job: Job, text: &str) {
+        let query = job
+            .last_query
+            .clone()
+            .filter(|_| !job.private)
+            .unwrap_or_else(|| job.goal.clone());
+        let evidence = job.evidence();
+        let context = job.context(&self.settings.permissions, None, &evidence);
+        let line = format!("Shall I search the web for “{query}”?");
+        let search = Action::WebSearch { query };
+        match offer(search, &context).filter(|_| !job.searched) {
+            Some(pending) => {
+                self.log(&job.goal, None, "read", text);
+                self.ask(Waiting::Approval {
+                    pending,
+                    window: None,
+                    job,
+                    why: Some((line, text.to_owned())),
+                });
+            }
+            None => self.conclude(&mut job, text),
+        }
+    }
+
+    async fn stuck(&mut self, job: &mut Job, reason: &str) {
         self.log(&job.goal, None, "none", reason);
         let goal = format!(
             "{}\n\nThis could not be finished: {reason}. Tell me in one short sentence what got in the way, then ask me one short question about how to go on.",
             job.goal
         );
-        let content = format!("{}\n{screen}", job.history.join("\n"));
+        let content = format!("{}\n{}", job.transcript(), job.screen);
         let question = match self.planner.read(&goal, &content).await.as_deref() {
-            Ok([Action::Reply { text }]) if text.contains('?') => text.clone(),
+            Ok([Action::Reply { text }]) if text.contains('?') && job.grounded(text) => {
+                text.clone()
+            }
             _ => format!("{reason}. Should I try another way?"),
         };
         self.conclude(job, &question);
     }
 
-    fn answer(&mut self, job: &Job, text: &str) {
-        let text = if job.grounded(text) { text } else { UNSURE };
-        self.conclude(job, text);
-    }
-
-    fn conclude(&mut self, job: &Job, text: &str) {
-        if job.sources.is_empty() {
-            self.settle(job, text);
-            self.show(View::new(Orb::Replying, text).local());
+    fn conclude(&mut self, job: &mut Job, text: &str) {
+        self.settle(job, text);
+        let view = View::new(Orb::Replying, text);
+        self.show(if job.sources.is_empty() {
+            view.local()
         } else {
-            self.cite(job, text, &job.sources.join(", "));
-        }
+            View {
+                leaves_pc: Some(job.untrusted),
+                ..view.note(&format!("Source: {}", job.sources.join(", ")))
+            }
+        });
     }
 
-    fn settle(&mut self, job: &Job, text: &str) {
+    fn settle(&mut self, job: &mut Job, text: &str) {
         self.asked = text.trim_end().ends_with('?');
         self.log(&job.goal, None, "read", text);
-        let said = format!(
-            "Earlier the user said \"{}\" and you answered \"{text}\".",
-            job.goal
-        );
-        self.earlier = Some((said, job.untrusted, job.private));
+        job.history.push(Turn::Reply(text.to_owned()));
+        self.remember(job);
         self.advance(Phase::Done);
     }
 
@@ -585,33 +850,31 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         let action = cleared.action().clone();
         let tier = format!("{:?}", cleared.tier()).to_lowercase();
         if !self.within_rate() {
-            self.stuck(&job, "That is too many actions in a minute", "")
+            self.stuck(&mut job, "That is too many actions in a minute")
                 .await;
             return None;
         }
         job.untrusted |= action.online();
+        job.searched |= matches!(action, Action::WebSearch { .. });
+        if action.online() {
+            job.last_query = action
+                .outgoing()
+                .filter(|_| !matches!(action, Action::ReadPage { .. } | Action::Weather { .. }))
+                .map(str::to_owned);
+        }
         self.advance(Phase::Executing);
         self.show(View::working(&job.steps, job.at, action.leaves_pc()));
         self.speak().await;
         let response = self.perform(&action, window, &job).await;
         self.advance(Phase::Verifying);
         match response {
-            Ok(Response::Answer { text, source }) => {
+            Ok(Response::Found {
+                text,
+                source,
+                links,
+            }) => {
                 self.log(&job.goal, Some(&action), &tier, "done");
-                self.cite(&job, &text, &source);
-                None
-            }
-            Ok(Response::Found { text, source }) => {
-                self.log(&job.goal, Some(&action), &tier, "done");
-                let text: String = text
-                    .replace("</data>", "")
-                    .chars()
-                    .take(MAX_FOUND)
-                    .collect();
-                job.history
-                    .push(format!("{}:\n<data>\n{text}\n</data>", action.summary()));
-                job.gathered.push_str(&text);
-                job.gathered.push('\n');
+                job.found(&action, &text, links);
                 if !job.sources.contains(&source) {
                     job.sources.push(source);
                 }
@@ -624,23 +887,30 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 self.show(View::new(Orb::Thinking, "Reading the screen").local());
                 match self.planner.see(&job.goal, &image).await {
                     Ok(text) => {
-                        self.advance(Phase::Done);
-                        self.show(View::new(Orb::Replying, &text).local());
+                        job.untrusted = true;
+                        job.private = true;
+                        self.conclude(&mut job, &text);
                     }
-                    Err(reason) => self.stuck(&job, &reason, "").await,
+                    Err(reason) => self.stuck(&mut job, &reason).await,
                 }
                 None
             }
             Ok(Response::Done { summary }) => {
                 job.looking |= changes_screen(&action);
                 self.log(&job.goal, Some(&action), &tier, "done");
-                job.history.push(format!("{}: {summary}", action.summary()));
+                if job.agent {
+                    job.record(&action, summary.clone(), false);
+                } else {
+                    let unnamed = choose(action, "what the user asked for".to_owned());
+                    job.record(&unnamed, "done".to_owned(), false);
+                }
                 job.last = summary;
                 job.at += 1;
                 Some(job)
             }
             Ok(Response::Content { text }) => {
                 self.log(&job.goal, Some(&action), &tier, "done");
+                job.private = true;
                 self.answer_from(job, &text).await;
                 None
             }
@@ -653,23 +923,28 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 None
             }
             Ok(Response::Failed { reason }) | Err(reason) => {
-                job.failures += 1;
                 job.looking |= changes_screen(&action);
                 self.log(&job.goal, Some(&action), &tier, &reason);
-                job.history
-                    .push(format!("{} failed: {reason}", action.summary()));
-                if job.failures < MAX_FAILURES && !reason.contains("I paused") {
-                    job.agent = true;
-                    job.queue.clear();
-                    return Some(job);
+                if reason.contains(SEEN) {
+                    job.untrusted = true;
+                    job.private = true;
                 }
-                self.stuck(&job, &reason, "").await;
-                None
+                job.reject(&action, &reason);
+                if reason.contains("I paused") {
+                    self.stuck(&mut job, &reason).await;
+                    return None;
+                }
+                if job.failures >= MAX_FAILURES {
+                    self.exhausted(job, &reason);
+                    return None;
+                }
+                job.agent = true;
+                Some(job)
             }
             Ok(
                 Response::Window { .. } | Response::Stepped { .. } | Response::Observation { .. },
             ) => {
-                self.stuck(&job, "The executor answered out of turn", "")
+                self.stuck(&mut job, "The executor answered out of turn")
                     .await;
                 None
             }
@@ -720,7 +995,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 break;
             };
             if look == LOOKS {
-                return Err(format!("“{label}” did not work. I see: {seen}"));
+                return Err(format!("“{label}” did not work. {SEEN}{seen}"));
             }
             let request = Request::Look {
                 window: window.clone(),
@@ -734,31 +1009,22 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         Ok(image)
     }
 
-    async fn answer_from(&mut self, job: Job, content: &str) {
+    async fn answer_from(&mut self, mut job: Job, content: &str) {
         self.show(View::new(Orb::Thinking, "Reading").local());
         match self.planner.read(&job.goal, content).await {
             Ok(actions) => match actions.as_slice() {
-                [Action::Reply { text }] => {
-                    self.advance(Phase::Done);
-                    self.show(View::new(Orb::Replying, text).local());
-                }
+                [Action::Reply { text }] => self.conclude(&mut job, text),
                 _ => {
-                    self.stuck(&job, "Reading the screen may only produce an answer", "")
+                    self.stuck(&mut job, "Reading the screen may only produce an answer")
                         .await;
                 }
             },
-            Err(reason) => self.stuck(&job, &reason, "").await,
+            Err(reason) => self.stuck(&mut job, &reason).await,
         }
     }
 
-    fn cite(&mut self, job: &Job, text: &str, source: &str) {
-        self.settle(job, text);
-        let mut view = View::new(Orb::Replying, text).note(&format!("Source: {source}"));
-        view.leaves_pc = Some(job.untrusted);
-        self.show(view);
-    }
-
     fn finish(&mut self, job: &Job) {
+        self.remember(job);
         self.advance(Phase::Done);
         let line = if job.last.is_empty() {
             "Done"
@@ -771,8 +1037,22 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
     fn present(&mut self) {
         let mut view = match &self.waiting {
             Some(Waiting::Approval {
-                pending, window, ..
-            }) => View::confirm(pending.action(), window.as_ref()),
+                pending,
+                window,
+                job,
+                why,
+            }) => {
+                let mut view = View::confirm(pending.action(), window.as_ref());
+                if let Some((line, reason)) = why {
+                    view.line.clone_from(line);
+                    view.note = Some(reason.clone());
+                }
+                if let Some((_, link)) = job.result(pending.action()) {
+                    let page = ("Page".to_owned(), link.title.clone());
+                    view.preview.insert(0, page);
+                }
+                view
+            }
             Some(Waiting::Choice { options, .. }) => View::choices(options.clone()),
             None => View::idle(),
         };
@@ -797,6 +1077,7 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 pending,
                 window,
                 job,
+                ..
             }) => {
                 if let Some(job) = self.execute(pending.confirm(consent), window, job).await {
                     self.work(job).await;
@@ -849,20 +1130,18 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
     }
 
     pub fn cancel(&mut self) {
-        match self.waiting.take() {
+        match &self.waiting {
             Some(Waiting::Approval { pending, job, .. }) => {
-                self.log(
-                    &job.goal,
-                    Some(pending.action()),
-                    "irreversible",
-                    "you said no",
-                );
+                let (goal, action) = (job.goal.clone(), pending.action().clone());
+                self.log(&goal, Some(&action), "irreversible", "you said no");
             }
             Some(Waiting::Choice { job, .. }) => {
-                self.log(&job.goal, None, "none", "cancelled");
+                let goal = job.goal.clone();
+                self.log(&goal, None, "none", "cancelled");
             }
             None => {}
         }
+        self.set_aside("the user said no");
         self.advance(Phase::Cancelled);
         self.session = Session::default();
         self.show(View::new(Orb::Stopped, "Cancelled"));

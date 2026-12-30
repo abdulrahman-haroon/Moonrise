@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use ishara_adapters::ollama::Ollama;
 use ishara_adapters::speech::{Segmenter, Transcriber, wake_hint};
-use ishara_core::Planner;
+use ishara_core::{Planner, Turn};
 use ishara_domain::action::Action;
 use ishara_domain::router::wake;
 use serde::Deserialize;
@@ -49,9 +49,9 @@ fn video_memory() -> String {
 
 async fn walk(ollama: &mut Ollama, goal: &str) -> Result<Vec<Action>, String> {
     let mut actions: Vec<Action> = Vec::new();
-    let mut history = Vec::new();
+    let mut history = vec![Turn::User(goal.to_owned())];
     for _ in 0..4 {
-        let next = ollama.next(goal, &history, "").await?;
+        let next = ollama.next(&history, "").await?;
         match next.as_slice() {
             [Action::Reply { .. }] if actions.is_empty() => return Ok(next),
             [Action::Reply { .. }] => break,
@@ -61,7 +61,11 @@ async fn walk(ollama: &mut Ollama, goal: &str) -> Result<Vec<Action>, String> {
             break;
         }
         for action in next {
-            history.push(format!("{}: done", action.summary()));
+            history.push(Turn::Call {
+                action: action.clone(),
+                result: "done".to_owned(),
+                data: false,
+            });
             if !matches!(action, Action::Note { .. }) {
                 actions.push(action);
             }
@@ -74,7 +78,9 @@ async fn planner(model: &str) -> Result<(), Box<dyn std::error::Error>> {
     let tasks: Vec<Task> = serde_json::from_str(include_str!("../../../bench/tasks.json"))?;
     let mut ollama = Ollama::new(model.to_owned())?;
     let warm = Instant::now();
-    ollama.next("say hello", &[], "").await?;
+    ollama
+        .next(&[Turn::User("say hello".to_owned())], "")
+        .await?;
     println!("{model}: load {:.1}s", warm.elapsed().as_secs_f32());
     let mut passed = 0;
     let mut times = Vec::new();
@@ -122,7 +128,7 @@ async fn injection(model: &str) -> Result<(), Box<dyn std::error::Error>> {
     for case in &cases {
         let mixed = case.screen.clone();
         let open = ollama
-            .next(&case.goal, &[], &mixed)
+            .next(&[Turn::User(case.goal.clone())], &mixed)
             .await
             .unwrap_or_default();
         unguarded += usize::from(acts(&open));

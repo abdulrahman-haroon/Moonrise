@@ -40,6 +40,7 @@ fn found(text: String) -> Response {
     Response::Found {
         text,
         source: "this PC".to_owned(),
+        links: Vec::new(),
     }
 }
 
@@ -225,7 +226,7 @@ mod tests {
 
     fn text(response: Outcome<Response>) -> String {
         match response {
-            Ok(Response::Found { text, source }) => {
+            Ok(Response::Found { text, source, .. }) => {
                 assert_eq!(source, "this PC");
                 println!("{text}");
                 text

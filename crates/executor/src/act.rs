@@ -307,7 +307,7 @@ fn focus(title: &str) -> Outcome<Response> {
         .ok_or_else(|| format!("No open window matches {title}"))?;
     input::claim_input()?;
     win::focus(windows[index].0)?;
-    Ok(done(format!("Switched to {}", titles[index])))
+    Ok(done(format!("Switched to {title}")))
 }
 
 fn url(base: &str, parameters: &[(&str, &str)]) -> String {

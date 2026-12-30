@@ -87,7 +87,7 @@ impl View {
         Self {
             preview,
             leaves_pc: Some(action.leaves_pc()),
-            ..Self::new(Orb::Confirm, "Go ahead?")
+            ..Self::new(Orb::Confirm, "Shall I go ahead?")
         }
     }
 }
