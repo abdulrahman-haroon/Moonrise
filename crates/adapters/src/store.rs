@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use ishara_core::{Audit, Entry};
-use ishara_domain::policy::Permissions;
-use ishara_domain::router::Memory;
+use moonrise_core::{Audit, Entry};
+use moonrise_domain::policy::Permissions;
+use moonrise_domain::router::Memory;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 

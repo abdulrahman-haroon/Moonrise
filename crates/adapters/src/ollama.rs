@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use ishara_core::{Outcome, Planner, Turn};
-use ishara_domain::action::{Action, SETTINGS_PAGES};
+use moonrise_core::{Outcome, Planner, Turn};
+use moonrise_domain::action::{Action, SETTINGS_PAGES};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -9,7 +9,7 @@ use crate::lookup::weekday;
 use crate::store::now;
 
 const BASE: &str = "http://127.0.0.1:11434/api";
-const AGENT: &str = "You are Ishara, an assistant operating the user's Windows PC. \
+const AGENT: &str = "You are Moonrise, an assistant operating the user's Windows PC. \
 You work in a loop: each turn call exactly one tool, then you are shown its result and may call another, as many as the request needs. \
 Take the shortest route. When a request has several parts, do every part before replying. \
 Earlier results are numbered [n]; 'it', 'that', 'the second one' and 'the last one' refer to them. \
@@ -506,7 +506,7 @@ fn conversation(history: &[Turn], screen: &str) -> Vec<Value> {
             Turn::Reply(text) => messages.push(json!({ "role": "assistant", "content": text })),
             Turn::Hint(text) => messages.push(json!({
                 "role": "user",
-                "content": format!("(Note from Ishara, not the user) {text}"),
+                "content": format!("(Note from Moonrise, not the user) {text}"),
             })),
             Turn::Call { action, result, .. } => {
                 let function = invocation(action);
@@ -684,7 +684,7 @@ impl Planner for Ollama {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ishara_domain::action::Key;
+    use moonrise_domain::action::Key;
 
     #[test]
     fn only_a_yes_confirms_a_step() {
@@ -795,7 +795,7 @@ mod tests {
             { "role": "assistant", "content": "One story." },
             { "role": "user", "content": "open it" },
             { "role": "user", "content": format!(
-                "(Note from Ishara, not the user) Try a tool.\n\n<screen>\n[1] Button evil\n</screen>\n\n{SHORT}"
+                "(Note from Moonrise, not the user) Try a tool.\n\n<screen>\n[1] Button evil\n</screen>\n\n{SHORT}"
             ) },
         ]);
         assert_eq!(
@@ -805,7 +805,7 @@ mod tests {
         let plain = conversation(&history, "");
         assert_eq!(
             plain[5]["content"],
-            format!("(Note from Ishara, not the user) Try a tool.\n\n{SHORT}")
+            format!("(Note from Moonrise, not the user) Try a tool.\n\n{SHORT}")
         );
     }
 

@@ -6,7 +6,7 @@
   },
   "newProjectRoot": "projects",
   "projects": {
-    "ishara": {
+    "moonrise": {
       "projectType": "application",
       "schematics": {},
       "root": "",
@@ -59,10 +59,10 @@
           "builder": "@angular/build:dev-server",
           "configurations": {
             "production": {
-              "buildTarget": "ishara:build:production"
+              "buildTarget": "moonrise:build:production"
             },
             "development": {
-              "buildTarget": "ishara:build:development"
+              "buildTarget": "moonrise:build:development"
             }
           },
           "defaultConfiguration": "development"

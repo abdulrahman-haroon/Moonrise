@@ -2,13 +2,11 @@
 
 A voice-first desktop agent for Windows that runs its language and speech models on your own PC. Hold a key, say what you want, and watch Moonrise do it with its own cursor.
 
-Moonrise was called Ishara. The program, installer and data folder still use the old name for now.
-
 ## Requirements
 
 - Windows 11, a microphone, and about 8 GB of video memory
 - [Ollama](https://ollama.com) with `qwen3.5:9b` (`ollama pull qwen3.5:9b`)
-- In `%LOCALAPPDATA%\Ishara\models`: `ggml-base.en.bin` and `ggml-silero-v6.2.0.bin` from the [whisper.cpp](https://github.com/ggml-org/whisper.cpp) model repositories
+- In `%LOCALAPPDATA%\Moonrise\models`: `ggml-base.en.bin` and `ggml-silero-v6.2.0.bin` from the [whisper.cpp](https://github.com/ggml-org/whisper.cpp) model repositories
 
 ## Use
 

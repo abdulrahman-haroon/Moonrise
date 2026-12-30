@@ -2,11 +2,11 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
-use ishara_adapters::ollama::Ollama;
-use ishara_adapters::speech::{Segmenter, Transcriber, wake_hint};
-use ishara_core::{Planner, Turn};
-use ishara_domain::action::Action;
-use ishara_domain::router::wake;
+use moonrise_adapters::ollama::Ollama;
+use moonrise_adapters::speech::{Segmenter, Transcriber, wake_hint};
+use moonrise_core::{Planner, Turn};
+use moonrise_domain::action::Action;
+use moonrise_domain::router::wake;
 use serde::Deserialize;
 use serde_json::Value;
 

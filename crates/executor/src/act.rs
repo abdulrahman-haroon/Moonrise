@@ -2,10 +2,10 @@ use std::cell::RefCell;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ishara_domain::action::{Action, Key};
-use ishara_domain::policy::{Window, is_blocked_program};
-use ishara_domain::router::{is_certain, is_vague, plain, rank};
-use ishara_domain::wire::Response;
+use moonrise_domain::action::{Action, Key};
+use moonrise_domain::policy::{Window, is_blocked_program};
+use moonrise_domain::router::{is_certain, is_vague, plain, rank};
+use moonrise_domain::wire::Response;
 use uiautomation::UIElement;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
@@ -144,7 +144,7 @@ pub fn observe(window: &Window) -> Outcome<Response> {
     let others: Vec<String> = win::windows_with_titles()
         .into_iter()
         .map(|(_, title)| title)
-        .filter(|title| *title != current.title && !title.starts_with("Ishara"))
+        .filter(|title| *title != current.title && !title.starts_with("Moonrise"))
         .take(8)
         .collect();
     text.push_str(&format!("Other open windows: {}\n", others.join(" | ")));

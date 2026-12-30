@@ -1,11 +1,11 @@
 use std::sync::{Arc, Mutex};
 
-use ishara_adapters::executor::ExecutorProcess;
-use ishara_adapters::ollama::Ollama;
-use ishara_adapters::store::{Config, Store};
-use ishara_core::{Engine, Settings, View};
-use ishara_domain::policy::Consent;
-use ishara_domain::router::memory;
+use moonrise_adapters::executor::ExecutorProcess;
+use moonrise_adapters::ollama::Ollama;
+use moonrise_adapters::store::{Config, Store};
+use moonrise_core::{Engine, Settings, View};
+use moonrise_domain::policy::Consent;
+use moonrise_domain::router::memory;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{Notify, mpsc};
 
@@ -64,7 +64,7 @@ async fn run(engine: &mut Running, command: Command, app: &AppHandle) {
             None => engine.heard(&text, seen).await,
         },
         Command::Failed(reason) => {
-            let _ = app.emit("view", View::new(ishara_core::Orb::Error, &reason));
+            let _ = app.emit("view", View::new(moonrise_core::Orb::Error, &reason));
         }
         Command::Confirm { question } => engine.confirm(Consent::Click, Some(question)).await,
         Command::Pick { number, question } => engine.pick(number, Some(question)).await,

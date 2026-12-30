@@ -1,7 +1,7 @@
 use std::future::Future;
 
-use ishara_domain::action::Action;
-use ishara_domain::wire::{Request, Response};
+use moonrise_domain::action::Action;
+use moonrise_domain::wire::{Request, Response};
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

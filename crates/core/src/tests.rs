@@ -1,9 +1,9 @@
 use std::sync::{Arc, Mutex};
 
-use ishara_domain::action::Action;
-use ishara_domain::policy::{Consent, Permissions, Window};
-use ishara_domain::session::Phase;
-use ishara_domain::wire::{Link, Request, Response};
+use moonrise_domain::action::Action;
+use moonrise_domain::policy::{Consent, Permissions, Window};
+use moonrise_domain::session::Phase;
+use moonrise_domain::wire::{Link, Request, Response};
 
 use super::{Audit, Engine, Entry, Executor, Orb, Outcome, Planner, Settings, Turn, View};
 

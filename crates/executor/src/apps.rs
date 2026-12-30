@@ -1,6 +1,6 @@
-use ishara_domain::policy::is_blocked_program;
-use ishara_domain::router::plain;
-use ishara_domain::wire::Response;
+use moonrise_domain::policy::is_blocked_program;
+use moonrise_domain::router::plain;
+use moonrise_domain::wire::Response;
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{

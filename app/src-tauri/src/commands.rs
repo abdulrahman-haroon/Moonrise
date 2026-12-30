@@ -3,11 +3,11 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use ishara_adapters::ollama::{Ollama, Progress};
-use ishara_adapters::speech::Recorder;
-use ishara_adapters::store::{Config, Logged, Store};
-use ishara_core::View;
-use ishara_domain::router::Memory;
+use moonrise_adapters::ollama::{Ollama, Progress};
+use moonrise_adapters::speech::Recorder;
+use moonrise_adapters::store::{Config, Logged, Store};
+use moonrise_core::View;
+use moonrise_domain::router::Memory;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, State, Window};
 use tauri_plugin_autostart::ManagerExt;

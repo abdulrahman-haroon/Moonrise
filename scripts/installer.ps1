@@ -8,9 +8,9 @@ function Invoke-Step {
 }
 
 Set-Location $repo
-Invoke-Step cargo build --release --locked -p ishara-executor
+Invoke-Step cargo build --release --locked -p moonrise-executor
 New-Item -ItemType Directory -Force app\src-tauri\binaries | Out-Null
-Copy-Item target\release\ishara-executor.exe app\src-tauri\binaries\ishara-executor-x86_64-pc-windows-msvc.exe
+Copy-Item target\release\moonrise-executor.exe app\src-tauri\binaries\moonrise-executor-x86_64-pc-windows-msvc.exe
 Set-Location app
 Invoke-Step npm.cmd ci
 Invoke-Step npx.cmd tauri build --config src-tauri/tauri.installer.conf.json

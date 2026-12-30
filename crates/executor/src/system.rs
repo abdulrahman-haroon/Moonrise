@@ -1,9 +1,9 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ishara_domain::action::SETTINGS_PAGES;
-use ishara_domain::policy::is_blocked_program;
-use ishara_domain::wire::Response;
+use moonrise_domain::action::SETTINGS_PAGES;
+use moonrise_domain::policy::is_blocked_program;
+use moonrise_domain::wire::Response;
 use windows::Win32::Foundation::{CloseHandle, FILETIME, LPARAM, WPARAM};
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};

@@ -153,7 +153,7 @@ fn layered() -> Option<HWND> {
         let window = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             w!("STATIC"),
-            w!("Ishara cursor"),
+            w!("Moonrise cursor"),
             WS_POPUP,
             0,
             0,

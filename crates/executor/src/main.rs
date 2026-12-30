@@ -12,8 +12,8 @@ mod win;
 use std::io::{BufRead, Write};
 use std::thread;
 
-use ishara_domain::policy::Window;
-use ishara_domain::wire::{Request, Response};
+use moonrise_domain::policy::Window;
+use moonrise_domain::wire::{Request, Response};
 use uiautomation::UIAutomation;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
@@ -97,7 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ishara_domain::action::Action;
+    use moonrise_domain::action::Action;
 
     #[test]
     fn invalid_actions_are_refused_again_here() {

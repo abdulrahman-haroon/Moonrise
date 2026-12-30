@@ -1,5 +1,5 @@
 [package]
-name = "ishara-core"
+name = "moonrise-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,7 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-ishara-domain = { version = "0.1.0", path = "../domain" }
+moonrise-domain = { version = "0.1.0", path = "../domain" }
 serde = { version = "1.0.230", features = ["derive"] }
 
 [dev-dependencies]

@@ -3,8 +3,8 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ishara_core::Executor;
-use ishara_domain::wire::{Request, Response};
+use moonrise_core::Executor;
+use moonrise_domain::wire::{Request, Response};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::oneshot;

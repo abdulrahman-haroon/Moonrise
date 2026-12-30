@@ -3,9 +3,9 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ishara_adapters::speech::{Recorder, Segmenter, Transcriber, loudness, wake_hint};
-use ishara_core::{Orb, View};
-use ishara_domain::router::{Control, Route, route, wake};
+use moonrise_adapters::speech::{Recorder, Segmenter, Transcriber, loudness, wake_hint};
+use moonrise_core::{Orb, View};
+use moonrise_domain::router::{Control, Route, route, wake};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 

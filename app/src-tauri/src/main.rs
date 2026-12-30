@@ -7,7 +7,7 @@ mod voice;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ishara_adapters::store::Store;
+use moonrise_adapters::store::Store;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
@@ -40,12 +40,12 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
             &item("settings", "Settings")?,
             &item("setup", "Check setup")?,
             &PredefinedMenuItem::separator(app)?,
-            &item("quit", "Quit Ishara")?,
+            &item("quit", "Quit Moonrise")?,
         ],
     )?;
     let mut builder = TrayIconBuilder::new()
         .menu(&menu)
-        .tooltip(format!("Ishara. Hold {TALK} to talk."))
+        .tooltip(format!("Moonrise. Hold {TALK} to talk."))
         .on_menu_event(|app, event| match event.id.as_ref() {
             "mute" => app.state::<App>().toggle_mute(app),
             "stop" => app.state::<App>().engine.stop(),
@@ -60,16 +60,16 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let local = app.path().local_data_dir()?.join("Ishara");
+    let local = app.path().local_data_dir()?.join("Moonrise");
     let models = local.join("models");
     std::fs::create_dir_all(&models)?;
-    let database = local.join("ishara.db");
+    let database = local.join("moonrise.db");
     let store = Store::open(&database)?;
     let config = store.config()?;
     if let Err(error) = commands::autostart(app.handle(), config.autostart) {
         eprintln!("could not set start with Windows: {error}");
     }
-    let executor = std::env::current_exe()?.with_file_name("ishara-executor.exe");
+    let executor = std::env::current_exe()?.with_file_name("moonrise-executor.exe");
     let handle = app.handle().clone();
     let engine = engine::start(
         handle.clone(),

@@ -7,14 +7,14 @@ mod tests;
 use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
-use ishara_domain::action::Action;
-use ishara_domain::policy::{
+use moonrise_domain::action::Action;
+use moonrise_domain::policy::{
     Cleared, Consent, Context, Pending, Permissions, Verdict, Window, evaluate, invented, offer,
 };
-use ishara_domain::redact::redact;
-use ishara_domain::router::{Control, Route, route};
-use ishara_domain::session::{Phase, Session};
-use ishara_domain::wire::{Link, Request, Response};
+use moonrise_domain::redact::redact;
+use moonrise_domain::router::{Control, Route, route};
+use moonrise_domain::session::{Phase, Session};
+use moonrise_domain::wire::{Link, Request, Response};
 
 pub use ports::{Audit, Entry, Executor, Outcome, Planner, Turn};
 pub use view::{Orb, View};

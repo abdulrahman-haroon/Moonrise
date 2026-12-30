@@ -25,7 +25,7 @@ const BLOCKED_PROGRAMS: &[&str] = &[
     "securityhealthhost",
     "registry editor",
     "regedit",
-    "ishara",
+    "moonrise",
 ];
 const SYSTEM_PROGRAMS: &[&str] = &[
     "explorer", "winlogon", "csrss", "services", "lsass", "svchost", "dwm", "system",

@@ -222,7 +222,7 @@
         <section class="group">
           <h2>Sites it may open from a long address without asking</h2>
           <p class="hint">
-            Long addresses can carry your words to a site, so Ishara asks first for any site not
+            Long addresses can carry your words to a site, so Moonrise asks first for any site not
             ticked here.
           </p>
           <ul class="tiles">
@@ -330,7 +330,7 @@
 
       @case ('settings') {
         <section class="group">
-          <h2>Talking to Ishara</h2>
+          <h2>Talking to Moonrise</h2>
           <ul class="list">
             <li class="field">
               <label class="name" for="nickname">Wake name</label>
@@ -406,7 +406,7 @@
                 @if (unplugged(); as device) {
                   <span class="warn">{{ device }} is not connected, so the default is used.</span>
                 } @else {
-                  The one Ishara hears you through.
+                  The one Moonrise hears you through.
                 }
               </p>
               <ng-container
@@ -494,7 +494,7 @@
               [ngTemplateOutletContext]="{
                 $implicit: 'autostart',
                 label: 'Start with Windows',
-                hint: 'Ishara is ready as soon as you sign in.',
+                hint: 'Moonrise is ready as soon as you sign in.',
               }"
             />
             <li class="between">
@@ -520,7 +520,7 @@
 
       @case ('setup') {
         <section class="group">
-          <h2>What Ishara needs</h2>
+          <h2>What Moonrise needs</h2>
           <p class="hint">Hold Ctrl+Alt+Period, say “open Firefox”, then release.</p>
           <ng-container
             [ngTemplateOutlet]="failed"

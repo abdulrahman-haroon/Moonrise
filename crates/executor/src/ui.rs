@@ -1,5 +1,5 @@
-use ishara_domain::policy::is_risky_label;
-use ishara_domain::router::{is_certain, rank};
+use moonrise_domain::policy::is_risky_label;
+use moonrise_domain::router::{is_certain, rank};
 use uiautomation::controls::ControlType;
 use uiautomation::patterns::{UIInvokePattern, UISelectionItemPattern};
 use uiautomation::types::{Handle, TreeScope, UIProperty};

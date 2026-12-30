@@ -1,5 +1,5 @@
-use ishara_domain::action::Action;
-use ishara_domain::policy::Window;
+use moonrise_domain::action::Action;
+use moonrise_domain::policy::Window;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]

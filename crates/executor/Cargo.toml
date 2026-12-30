@@ -1,5 +1,5 @@
 [package]
-name = "ishara-executor"
+name = "moonrise-executor"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,7 +16,7 @@ undocumented_unsafe_blocks = "deny"
 
 [dependencies]
 base64 = "0.22"
-ishara-domain = { version = "0.1.0", path = "../domain" }
+moonrise-domain = { version = "0.1.0", path = "../domain" }
 png = "0.18"
 serde_json = "1.0.157"
 uiautomation = "0.26"

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use ishara_domain::policy::Window;
+use moonrise_domain::policy::Window;
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -105,7 +105,7 @@ pub fn foreground() -> HWND {
 pub fn describe(handle: HWND) -> Window {
     let process = process_name(handle);
     let title = title(handle);
-    let own = process.to_lowercase().starts_with("ishara") || title.starts_with("Ishara");
+    let own = process.to_lowercase().starts_with("moonrise") || title.starts_with("Moonrise");
     Window {
         process,
         title,

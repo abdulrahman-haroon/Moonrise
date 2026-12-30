@@ -2,9 +2,9 @@ use std::cmp::Reverse;
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
-use ishara_domain::action::{Action, host};
-use ishara_domain::policy::is_bank;
-use ishara_domain::wire::{Link, Response};
+use moonrise_domain::action::{Action, host};
+use moonrise_domain::policy::is_bank;
+use moonrise_domain::wire::{Link, Response};
 use reqwest::header::{CONTENT_TYPE, LOCATION};
 use reqwest::{ClientBuilder, StatusCode, Url, redirect};
 use serde_json::Value;
@@ -50,7 +50,7 @@ fn failed(error: reqwest::Error) -> String {
 
 fn client() -> ClientBuilder {
     reqwest::Client::builder()
-        .user_agent(concat!("Ishara/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Moonrise/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(8))
 }
 

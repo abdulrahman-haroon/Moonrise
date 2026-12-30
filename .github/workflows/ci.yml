@@ -32,7 +32,7 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked
-          cargo llvm-cov -p ishara-domain -p ishara-core --json --summary-only --output-path coverage.json
+          cargo llvm-cov -p moonrise-domain -p moonrise-core --json --summary-only --output-path coverage.json
           ./scripts/check-coverage.ps1 coverage.json
       - name: Dependency rules
         shell: pwsh

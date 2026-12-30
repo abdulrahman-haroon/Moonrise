@@ -18,9 +18,12 @@ pub enum Route {
 
 const FILLERS: &[&str] = &[
     "please",
-    "hey ishara",
-    "okay ishara",
-    "ishara",
+    "hey moonrise",
+    "hey moon rise",
+    "okay moonrise",
+    "okay moon rise",
+    "moonrise",
+    "moon rise",
     "can you",
     "could you",
     "can i",
@@ -228,15 +231,22 @@ pub fn wake(heard: &str, name: &str) -> Option<String> {
             .first()
             .is_some_and(|w| matches!(bare(w).as_str(), "hey" | "hi" | "ok" | "okay"));
         let said = &rest[usize::from(skip)..];
-        let first: Vec<String> = said
-            .iter()
-            .take(name.len())
-            .map(|w| unglued(bare(w)))
-            .collect();
-        if said.len() < name.len() || !close(&first.join(" "), &name.join(" ")) {
-            break;
-        }
-        rest = &said[name.len()..];
+        let first = |count: usize| {
+            said.iter()
+                .take(count)
+                .map(|w| unglued(bare(w)))
+                .collect::<Vec<_>>()
+        };
+        let split = name.len() + 1;
+        let taken =
+            if said.len() >= name.len() && close(&first(name.len()).join(" "), &name.join(" ")) {
+                name.len()
+            } else if said.len() >= split && first(split).concat() == name.concat() {
+                split
+            } else {
+                break;
+            };
+        rest = &said[taken..];
         called = true;
     }
     called.then(|| rest.join(" "))
@@ -500,7 +510,7 @@ mod tests {
         let open = |n: &str| Action::OpenApp { name: n.to_owned() };
         assert_eq!(action("Open Firefox."), open("Firefox"));
         assert_eq!(
-            action("Hey Ishara, could you open the Calculator please?"),
+            action("Hey Moonrise, could you open the Calculator please?"),
             open("Calculator")
         );
         assert_eq!(
@@ -566,6 +576,11 @@ mod tests {
             Some("open Firefox.".to_owned())
         );
         assert_eq!(wake("Nova.", "Nova"), Some(String::new()));
+        assert_eq!(
+            wake("Hey moon rise, open Firefox", "Moonrise"),
+            Some("open Firefox".to_owned())
+        );
+        assert_eq!(wake("The moon will rise", "Moonrise"), None);
         assert_eq!(wake("Hainova.", "Nova"), Some(String::new()));
         assert_eq!(
             wake("Hanova, open Firefox", "Nova"),
