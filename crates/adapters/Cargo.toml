@@ -10,8 +10,8 @@ workspace = true
 
 [dependencies]
 cpal = "0.18.2"
-moonrise-core = { version = "0.1.0", path = "../core" }
-moonrise-domain = { version = "0.1.0", path = "../domain" }
+moonrise-core = { version = "0.1.1", path = "../core" }
+moonrise-domain = { version = "0.1.1", path = "../domain" }
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform"] }
 reqwest = { version = "0.13.6", default-features = false, features = ["gzip", "json", "native-tls"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }

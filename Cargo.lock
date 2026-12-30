@@ -2449,7 +2449,7 @@ dependencies = [
 
 [[package]]
 name = "moonrise"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "moonrise-adapters",
  "moonrise-core",
@@ -2469,7 +2469,7 @@ dependencies = [
 
 [[package]]
 name = "moonrise-adapters"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpal",
  "jiff",
@@ -2485,7 +2485,7 @@ dependencies = [
 
 [[package]]
 name = "moonrise-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "moonrise-domain",
  "serde",
@@ -2494,7 +2494,7 @@ dependencies = [
 
 [[package]]
 name = "moonrise-domain"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proptest",
  "serde",
@@ -2504,7 +2504,7 @@ dependencies = [
 
 [[package]]
 name = "moonrise-executor"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "moonrise-domain",
