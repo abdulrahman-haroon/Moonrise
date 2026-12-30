@@ -370,7 +370,9 @@ mod tests {
         segmenter.push(&tone(0.4, 0.001));
         assert!(segmenter.glimpse().is_some());
         assert!(segmenter.glimpse().is_none());
-        assert_eq!(segmenter.push(&tone(1.0, 0.001)).len(), 1);
+        let finished = segmenter.push(&tone(1.0, 0.001));
+        assert_eq!(finished.len(), 1);
+        assert!(finished[0].len() >= RATE as usize * 18 / 10);
         segmenter.push(&tone(1.5, 0.2));
         assert!(segmenter.glimpse().is_some());
     }

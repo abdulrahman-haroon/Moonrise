@@ -211,6 +211,9 @@ fn misheard(heard: &str, name: &str) -> bool {
     name.chars().count() >= 4
         && heard.chars().count() == name.chars().count()
         && heard.chars().take(2).eq(name.chars().take(2))
+        && heard
+            .chars()
+            .all(|c| "aeiouhwy".contains(c) || name.contains(c))
 }
 
 pub fn wake(heard: &str, name: &str) -> Option<String> {
@@ -616,6 +619,8 @@ mod tests {
         assert_eq!(wake("Noah called me", "Nova"), None);
         assert_eq!(wake("Okay nope", "Nova"), None);
         assert_eq!(wake("Hey there", "Nova"), None);
+        assert_eq!(wake("Hey, note that down", "Nova"), None);
+        assert_eq!(wake("Hi, nope", "Nova"), None);
         assert_eq!(wake("I watched a supernova last night", "Nova"), None);
         assert_eq!(wake("Tell Nova to stop", "Nova"), None);
         assert_eq!(wake("anything", ""), None);
