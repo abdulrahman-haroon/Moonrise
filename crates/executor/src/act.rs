@@ -4,12 +4,13 @@ use std::time::{Duration, Instant};
 
 use ishara_domain::action::{Action, Key};
 use ishara_domain::policy::{Window, is_blocked_program};
-use ishara_domain::router::rank;
+use ishara_domain::router::{is_certain, is_vague, plain, rank};
 use ishara_domain::wire::Response;
 use uiautomation::UIElement;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
+use crate::apps::Kind;
 use crate::win::Outcome;
 use crate::{apps, cursor, input, screen, system, ui, win};
 
@@ -248,13 +249,33 @@ fn open_app(name: &str) -> Outcome<Response> {
     no_game()?;
     let apps = apps::installed()?;
     let names: Vec<&str> = apps.iter().map(|a| a.name.as_str()).collect();
-    let matches: Vec<usize> = rank(name, &names)
+    let mut matches: Vec<usize> = rank(name, &names)
         .into_iter()
         .filter(|i| !is_blocked_program(names[*i]))
         .collect();
+    if matches.len() > 1 {
+        let main: Vec<usize> = matches
+            .iter()
+            .copied()
+            .filter(|i| apps[*i].kind() != Kind::Extra)
+            .collect();
+        if !main.is_empty() {
+            matches = main;
+        }
+    }
     let index = match matches.as_slice() {
-        [] => return Err(format!("{name} is not installed")),
-        [only] => *only,
+        [] => {
+            return Err(format!(
+                "{name} is not installed. Use list_apps to see which apps are"
+            ));
+        }
+        [only]
+            if is_certain(name, names[*only])
+                && (apps[*only].kind() != Kind::Extra
+                    || names[*only].eq_ignore_ascii_case(name)) =>
+        {
+            *only
+        }
         several => {
             return Ok(Response::Choices {
                 options: several
@@ -283,7 +304,10 @@ fn open_app(name: &str) -> Outcome<Response> {
         let changed = handle != before && !window.own && !window.title.is_empty();
         (changed || window.title.to_lowercase().contains(&wanted)).then_some(handle)
     })
-    .or_else(|| bring(|w| w.title.to_lowercase().contains(&wanted)))
+    .or_else(|| {
+        let wanted = plain(name).to_lowercase();
+        bring(|w| w.title.to_lowercase().contains(&wanted))
+    })
     .ok_or_else(|| format!("I started {name}, but its window did not appear"))?;
     let expect = format!("The program {name} is open.");
     stepped(handle, format!("Opened {name}"), Some(expect))
@@ -295,6 +319,9 @@ fn focus(title: &str) -> Outcome<Response> {
     let titles: Vec<&str> = windows.iter().map(|w| w.1.as_str()).collect();
     let matches = rank(title, &titles);
     let loose = || {
+        if is_vague(title) {
+            return None;
+        }
         let wanted = title.to_lowercase();
         titles
             .iter()
@@ -303,6 +330,7 @@ fn focus(title: &str) -> Outcome<Response> {
     let index = matches
         .first()
         .copied()
+        .filter(|i| is_certain(title, titles[*i]))
         .or_else(loose)
         .ok_or_else(|| format!("No open window matches {title}"))?;
     input::claim_input()?;
@@ -468,6 +496,7 @@ pub fn run(action: &Action, window: Option<&Window>, folder: Option<&str>) -> Ou
         Action::Reply { text } => Ok(done(text.clone())),
         Action::SystemInfo {} => system::info(),
         Action::ListProcesses {} => system::processes(),
+        Action::ListApps {} => apps::list(),
         Action::OpenSettings { page } => no_game().and_then(|()| system::open_settings(page)),
         Action::CloseApp { name } => no_game().and_then(|()| system::close_app(name)),
         action if action.online() => Err("Lookups do not run on this PC".into()),
@@ -485,6 +514,17 @@ mod tests {
             url("https://x.test/", &[("q", "a&b=c d#é")]),
             "https://x.test/?q=a%26b%3Dc%20d%23%C3%A9"
         );
+    }
+
+    #[test]
+    fn a_missing_app_points_to_the_list_and_names_no_other() {
+        let _com = uiautomation::UIAutomation::new().unwrap();
+        for name in ["definitely-not-here", "it", "the one"] {
+            assert_eq!(
+                open_app(name).unwrap_err(),
+                format!("{name} is not installed. Use list_apps to see which apps are")
+            );
+        }
     }
 
     #[test]

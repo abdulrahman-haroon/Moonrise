@@ -102,6 +102,16 @@ pub enum Action {
     ReadResult {
         number: usize,
     },
+    Calculate {
+        expression: String,
+    },
+    Countdown {
+        date: String,
+    },
+    WorldClock {
+        zone: String,
+    },
+    ListApps {},
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,6 +198,9 @@ impl Action {
             | Self::TechHelp { query } => line(query),
             Self::Weather { place } => line(place),
             Self::CloseApp { name } => line(name),
+            Self::Calculate { expression } => line(expression),
+            Self::Countdown { date } => line(date),
+            Self::WorldClock { zone } => line(zone),
             Self::ExchangeRate { from, to, amount } => {
                 let code = |c: &str| c.len() == 3 && c.chars().all(|c| c.is_ascii_alphabetic());
                 if code(from) && code(to) && amount.replace(',', "").parse::<f64>().is_ok() {
@@ -241,6 +254,7 @@ impl Action {
             | Self::SendEmail {}
             | Self::SystemInfo {}
             | Self::ListProcesses {}
+            | Self::ListApps {}
             | Self::OpenResult { .. }
             | Self::ReadResult { .. } => Ok(()),
         }
@@ -271,6 +285,10 @@ impl Action {
             Self::ListProcesses {} => "Check what is using memory".to_owned(),
             Self::OpenSettings { page } => format!("Open the {} settings", page.replace('_', " ")),
             Self::CloseApp { name } => format!("Close {name}"),
+            Self::Calculate { expression } => format!("Work out {expression}"),
+            Self::Countdown { date } => format!("Count the days to {date}"),
+            Self::WorldClock { zone } => format!("Check the time in {zone}"),
+            Self::ListApps {} => "Check which apps are installed".to_owned(),
             Self::OpenResult { number } => format!("Open result {number}"),
             Self::ReadResult { number } => format!("Read result {number}"),
         }
@@ -285,6 +303,13 @@ impl Action {
                 | Self::ExchangeRate { .. }
                 | Self::TechHelp { .. }
                 | Self::ReadPage { .. }
+        )
+    }
+
+    pub fn local(&self) -> bool {
+        matches!(
+            self,
+            Self::Calculate { .. } | Self::Countdown { .. } | Self::WorldClock { .. }
         )
     }
 

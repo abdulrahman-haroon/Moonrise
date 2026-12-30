@@ -548,6 +548,92 @@ async fn a_search_after_reading_this_pc_asks() {
 }
 
 #[tokio::test]
+async fn a_result_worked_out_on_this_pc_is_answered_without_a_search_offer() {
+    let countdown = Action::Countdown {
+        date: "02-14".to_owned(),
+    };
+    let clock = Action::WorldClock {
+        zone: "Asia/Tokyo".to_owned(),
+    };
+    let sum = Action::Calculate {
+        expression: "18*24".to_owned(),
+    };
+    for (request, action, result, answer) in [
+        (
+            "how many days till Valentine's day",
+            countdown,
+            "46 days from today",
+            "Valentine's day is 46 days away.",
+        ),
+        (
+            "what time is it in Tokyo right now",
+            clock,
+            "Thursday 08:37 (8:37 AM)",
+            "It is 8:37 AM in Tokyo.",
+        ),
+        (
+            "what is eighteen times twenty four",
+            sum,
+            "18*24 = 432",
+            "That is 432.",
+        ),
+    ] {
+        let plans = vec![Ok(vec![action.clone()]), reply(answer)];
+        let (mut engine, world) = engine(plans, vec![found(result)]);
+        say(&mut engine, request).await;
+        assert_eq!(world.lock().unwrap().ran, [action]);
+        assert_eq!(last(&world).state, Orb::Replying);
+        assert_eq!(last(&world).line, answer);
+        assert_eq!(engine.question(), None);
+    }
+}
+
+#[tokio::test]
+async fn a_specific_number_nobody_gave_is_not_worked_out() {
+    let sum = |expression: &str| Action::Calculate {
+        expression: expression.to_owned(),
+    };
+    let (mut engine, world) = engine(
+        vec![
+            Ok(vec![sum("8850*1")]),
+            Ok(vec![Action::Countdown {
+                date: "1969-07-20".to_owned(),
+            }]),
+            Ok(vec![sum("18*24")]),
+            reply("That is 432."),
+        ],
+        vec![found("18*24 = 432")],
+    );
+    say(&mut engine, "what is eighteen times twenty four").await;
+    assert_eq!(world.lock().unwrap().ran, [sum("18*24")]);
+}
+
+#[tokio::test]
+async fn a_lookup_after_listing_the_apps_asks() {
+    let apps = Action::ListApps {};
+    let lookup = Action::Lookup {
+        query: "Obsidian".to_owned(),
+    };
+    let (mut engine, world) = engine(
+        vec![Ok(vec![apps.clone()]), Ok(vec![lookup])],
+        vec![found("Obsidian, Notepad")],
+    );
+    say(&mut engine, "what is the purple notes app I have").await;
+    assert_eq!(world.lock().unwrap().ran, [apps]);
+    assert_eq!(last(&world).state, Orb::Confirm);
+}
+
+#[tokio::test]
+async fn a_result_number_that_does_not_exist_is_not_asked_for_forever() {
+    let missing = || Ok(vec![Action::ReadResult { number: 1 }]);
+    let (mut engine, world) = engine(std::iter::repeat_with(missing).take(20).collect(), vec![]);
+    say(&mut engine, "read me the first one").await;
+    let world = world.lock().unwrap();
+    assert_eq!(world.seen.len(), 4);
+    assert!(world.ran.is_empty());
+}
+
+#[tokio::test]
 async fn an_invented_figure_is_never_shown() {
     let (mut engine, world) = engine(
         vec![

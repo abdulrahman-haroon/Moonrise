@@ -65,6 +65,10 @@ const NUMBERS: &[&str] = &[
     "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
 ];
 
+const POINTERS: &[&str] = &["a", "an", "the", "this", "that", "these", "those"];
+const STAND_INS: &[&str] = &["it", "one", "ones", "app", "apps"];
+const CERTAIN: u8 = 3;
+
 fn clean(heard: &str) -> String {
     let mut text = heard.trim().trim_end_matches(['.', '!', '?', ',']).trim();
     loop {
@@ -364,34 +368,95 @@ pub fn route(heard: &str) -> Route {
     command(&text).map_or(Route::Plan, Route::Action)
 }
 
-pub fn rank<S: AsRef<str>>(query: &str, names: &[S]) -> Vec<usize> {
-    let normalise = |s: &str| {
-        s.to_lowercase()
-            .chars()
-            .filter(|c| c.is_alphanumeric() || *c == ' ')
-            .collect::<String>()
-    };
-    let query = normalise(query);
-    let compact = query.replace(' ', "");
-    if compact.is_empty() {
-        return Vec::new();
+pub fn plain(name: &str) -> String {
+    let mut depth = 0_usize;
+    let kept: String = name
+        .chars()
+        .filter(|c| {
+            match c {
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth = depth.saturating_sub(1),
+                _ => return depth == 0,
+            }
+            false
+        })
+        .collect();
+    let kept = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    if kept.is_empty() {
+        name.trim().to_owned()
+    } else {
+        kept
     }
-    let score = |name: &str| {
-        let name = normalise(name);
-        if name == query || name.replace(' ', "") == compact {
-            Some(0)
-        } else if name.split(' ').any(|w| w == query) || name.ends_with(&format!(" {query}")) {
-            Some(1)
-        } else if name.starts_with(&query) {
-            Some(2)
-        } else {
-            None
-        }
-    };
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace() || *c == '+')
+        .collect::<String>()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn asked(query: &str) -> Vec<String> {
+    words(query)
+        .into_iter()
+        .skip_while(|w| POINTERS.contains(&w.as_str()))
+        .collect()
+}
+
+fn named(query: &str) -> Vec<String> {
+    let mut words = asked(query);
+    while words.pop_if(|w| STAND_INS.contains(&w.as_str())).is_some() {}
+    words
+}
+
+pub fn is_vague(query: &str) -> bool {
+    named(query).is_empty()
+}
+
+fn score(query: &str, name: &str) -> Option<u8> {
+    let (said, wanted) = (words(query), named(query));
+    let (full, bare) = (words(name), words(&plain(name)));
+    if said.is_empty() {
+        return None;
+    }
+    if [said, asked(query)]
+        .iter()
+        .any(|w| w.concat() == full.concat())
+    {
+        return Some(0);
+    }
+    if wanted.is_empty() {
+        return None;
+    }
+    let (phrase, label) = (wanted.join(" "), full.join(" "));
+    let similar = |w: &String| full.iter().any(|n| close(w, n));
+    if wanted.concat() == bare.concat() {
+        Some(1)
+    } else if full.contains(&phrase) || label.ends_with(&format!(" {phrase}")) {
+        Some(2)
+    } else if wanted.iter().all(|w| full.contains(w)) {
+        Some(CERTAIN)
+    } else if label.starts_with(&phrase) {
+        Some(4)
+    } else if close(&wanted.concat(), &bare.concat()) || wanted.iter().all(similar) {
+        Some(5)
+    } else {
+        None
+    }
+}
+
+pub fn is_certain(query: &str, name: &str) -> bool {
+    score(query, name).is_some_and(|s| s <= CERTAIN)
+}
+
+pub fn rank<S: AsRef<str>>(query: &str, names: &[S]) -> Vec<usize> {
     let scored: Vec<(usize, u8)> = names
         .iter()
         .enumerate()
-        .filter_map(|(i, n)| score(n.as_ref()).map(|s| (i, s)))
+        .filter_map(|(i, n)| score(query, n.as_ref()).map(|s| (i, s)))
         .collect();
     let best = scored.iter().map(|(_, s)| *s).min();
     scored
@@ -584,6 +649,89 @@ mod tests {
         assert_eq!(rank("code", &names), [1]);
         assert!(rank("photoshop", &names).is_empty());
         assert!(rank("!!", &names).is_empty());
+    }
+
+    #[test]
+    fn ranking_reads_past_qualifiers_and_small_mishearings() {
+        let names = [
+            "Sticky Notes (Preview)",
+            "Notepad",
+            "Notepad++",
+            "Visual Studio Code",
+            "Outlook (PWA)",
+            "Outlook",
+            "iTunes",
+            "Cloudflare One Client",
+            "Spotify",
+        ];
+        for (query, found, certain) in [
+            ("sticky notes", 0, true),
+            ("Sticky Notes (Preview)", 0, true),
+            ("the notes one", 0, true),
+            ("notes", 0, true),
+            ("stick notes", 0, false),
+            ("sticky nodes", 0, false),
+            ("note pad", 1, true),
+            ("notepad", 1, true),
+            ("notepad++", 2, true),
+            ("visual code", 3, true),
+            ("outlook", 5, true),
+            ("spotify app", 8, true),
+            ("spotifi", 8, false),
+        ] {
+            assert_eq!(rank(query, &names), [found], "{query}");
+            assert_eq!(is_certain(query, names[found]), certain, "{query}");
+        }
+        for query in [
+            "it",
+            "the one",
+            "that one",
+            "wordpad",
+            "yellow",
+            "the yellow ones",
+            "sticky tape",
+        ] {
+            assert!(rank(query, &names).is_empty(), "{query}");
+        }
+        assert!(is_vague("the one"));
+        assert!(!is_vague("the notes one"));
+    }
+
+    #[test]
+    fn names_containing_one_or_app_are_found_whole() {
+        let names = [
+            "Recovery Drive",
+            "OneDrive",
+            "OneNote",
+            "Notepad",
+            "Windows Security",
+            "Windows App",
+        ];
+        for (query, found) in [
+            ("one drive app", 1),
+            ("the one note app", 2),
+            ("the windows app", 5),
+        ] {
+            assert_eq!(rank(query, &names), [found], "{query}");
+            assert!(is_certain(query, names[found]), "{query}");
+        }
+        assert!(rank("that app", &names).is_empty());
+    }
+
+    #[test]
+    fn part_of_a_word_is_never_certain() {
+        assert_eq!(rank("word", &["WordPad", "Word"]), [1]);
+        assert_eq!(rank("word", &["WordPad", "Notepad"]), [0]);
+        assert!(!is_certain("word", "WordPad"));
+        assert!(is_certain("word", "Word"));
+    }
+
+    #[test]
+    fn qualifiers_in_brackets_are_dropped() {
+        assert_eq!(plain("Sticky Notes (Preview)"), "Sticky Notes");
+        assert_eq!(plain("Services (IIS) Manager"), "Services Manager");
+        assert_eq!(plain("(x86)"), "(x86)");
+        assert_eq!(plain("a) b"), "a b");
     }
 
     proptest! {

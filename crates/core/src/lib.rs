@@ -22,6 +22,10 @@ pub use view::{Orb, View};
 const MAX_STEPS: usize = 8;
 const MAX_TURNS: usize = 20;
 const MAX_FAILURES: usize = 4;
+const SPECIFIC: usize = 3;
+const CONSTANTS: [&str; 10] = [
+    "1024", "1609", "1609344", "254", "3048", "314159", "365", "453592", "621", "621371",
+];
 const MAX_REPEATS: usize = 3;
 const MAX_GIVE_UPS: usize = 2;
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -88,6 +92,10 @@ impl Job {
     }
 
     fn grounded(&self, answer: &str) -> bool {
+        self.seen(answer, |figure| figure.len() > 1)
+    }
+
+    fn seen(&self, stated: &str, matters: impl Fn(&str) -> bool) -> bool {
         let read = self.history.iter().filter_map(|turn| match turn {
             Turn::User(text) => Some(text.as_str()),
             Turn::Call { result, .. } => result.split(RESULTS).next(),
@@ -99,9 +107,9 @@ impl Job {
             .chain([self.screen.as_str(), self.clock.as_str()])
             .collect();
         let known = figures(&seen.join("\n"));
-        figures(answer)
+        figures(stated)
             .iter()
-            .filter(|f| f.len() > 1)
+            .filter(|f| matters(f))
             .all(|f| known.contains(f) || known.iter().any(|k| rounds_to(k, f)))
     }
 
@@ -143,6 +151,27 @@ impl Job {
                 .ok_or_else(|| format!("There is no result number {number}."))
         };
         match action {
+            Action::Calculate { expression }
+                if !self.seen(expression, |figure| {
+                    let digits = figure.replace('.', "");
+                    let digits = digits.trim_matches('0');
+                    digits.len() >= SPECIFIC && !CONSTANTS.contains(&digits)
+                }) =>
+            {
+                return Err(
+                    "A number in that sum was neither said nor read. Look it up first.".to_owned(),
+                );
+            }
+            Action::Countdown { date }
+                if date
+                    .rsplit_once('-')
+                    .and_then(|(rest, _)| rest.rsplit_once('-'))
+                    .is_some_and(|(year, _)| !self.seen(year, |_| true)) =>
+            {
+                return Err(
+                    "That year was neither said nor read. Give the date as MM-DD.".to_owned(),
+                );
+            }
             Action::OpenResult { number } => {
                 *action = Action::OpenUrl {
                     url: link(*number)?,
@@ -746,7 +775,11 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
         job.at = job.steps.len();
         for mut action in actions {
             if let Err(problem) = job.resolve(&mut action) {
+                job.failures += 1;
                 job.hint(&problem);
+                if job.failures >= MAX_FAILURES {
+                    return Step::Close;
+                }
                 return Step::Go;
             }
             let call = action.summary();
@@ -919,7 +952,10 @@ impl<P: Planner, E: Executor, A: Audit> Engine<P, E, A> {
                 if !job.sources.contains(&source) {
                     job.sources.push(source);
                 }
-                job.private |= matches!(action, Action::SystemInfo {} | Action::ListProcesses {});
+                job.private |= matches!(
+                    action,
+                    Action::SystemInfo {} | Action::ListProcesses {} | Action::ListApps {}
+                );
                 job.at += 1;
                 Some(job)
             }

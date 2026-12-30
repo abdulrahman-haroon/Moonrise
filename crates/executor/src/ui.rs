@@ -1,4 +1,5 @@
-use ishara_domain::router::rank;
+use ishara_domain::policy::is_risky_label;
+use ishara_domain::router::{is_certain, rank};
 use uiautomation::controls::ControlType;
 use uiautomation::patterns::{UIInvokePattern, UISelectionItemPattern};
 use uiautomation::types::{Handle, TreeScope, UIProperty};
@@ -99,6 +100,10 @@ pub fn select(tab: &UIElement) -> bool {
         .is_ok()
 }
 
+fn is_sure(said: &str, label: &str) -> bool {
+    is_certain(said, label) && (is_risky_label(said) || !is_risky_label(label))
+}
+
 pub fn find(window: HWND, name: &str) -> Outcome<Found> {
     let automation = UIAutomation::new().map_err(fail)?;
     let missing = || format!("I could not find “{name}” in this window");
@@ -119,7 +124,7 @@ pub fn find(window: HWND, name: &str) -> Outcome<Found> {
     let first = best.first().copied().ok_or_else(missing)?;
     let mut distinct: Vec<String> = best.iter().map(|i| names[*i].clone()).collect();
     distinct.dedup();
-    if distinct.len() > 1 {
+    if distinct.len() > 1 || !is_sure(name, &names[first]) {
         return Ok(Found::Several(distinct));
     }
     let element = shown.swap_remove(first);
@@ -206,4 +211,23 @@ pub fn activate(element: &UIElement) -> Outcome<()> {
 
 pub fn read(window: HWND) -> Outcome<String> {
     Ok(text(&snapshot(window)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_sure;
+
+    #[test]
+    fn a_partial_name_never_presses_a_risky_button() {
+        for (said, label) in [
+            ("end", "Send"),
+            ("ave", "Save"),
+            ("top", "Stop"),
+            ("all", "Delete all"),
+        ] {
+            assert!(!is_sure(said, label), "{said}");
+        }
+        assert!(is_sure("Send", "Send (Ctrl-Enter)"));
+        assert!(is_sure("compose", "Compose"));
+    }
 }

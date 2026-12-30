@@ -221,6 +221,17 @@ fn refuse(reason: &str) -> Result<Tier, String> {
     Err(reason.to_owned())
 }
 
+pub fn is_risky_label(name: &str) -> bool {
+    let name = name.to_lowercase();
+    let refusing = ["essential", "necessary"]
+        .iter()
+        .any(|w| has_word(&name, w));
+    RISKY_LABELS
+        .iter()
+        .filter(|l| !(refusing && matches!(**l, "accept" | "allow")))
+        .any(|l| has_word(&name, l))
+}
+
 fn control_tier(action: &Action, context: &Context) -> Result<Tier, String> {
     let Some(window) = context.window else {
         return refuse("I could not tell which window is in front");
@@ -243,16 +254,7 @@ fn control_tier(action: &Action, context: &Context) -> Result<Tier, String> {
     let settings = process == "systemsettings" || title == "settings";
     let risky = match action {
         Action::ClickElement { .. } if settings => true,
-        Action::ClickElement { name, .. } => {
-            let name = name.to_lowercase();
-            let refusing = ["essential", "necessary"]
-                .iter()
-                .any(|w| has_word(&name, w));
-            RISKY_LABELS
-                .iter()
-                .filter(|l| !(refusing && matches!(**l, "accept" | "allow")))
-                .any(|l| has_word(&name, l))
-        }
+        Action::ClickElement { name, .. } => is_risky_label(name),
         Action::TypeText { text } => {
             terminal
                 || text.contains('\n')
@@ -296,7 +298,12 @@ fn tier(action: &Action, context: &Context) -> Result<Tier, String> {
             refuse("I never open banking sites")
         }
         Action::ReadPage { .. } => Ok(Tier::Reversible),
-        Action::SystemInfo {} | Action::ListProcesses {} => Ok(Tier::Read),
+        Action::SystemInfo {}
+        | Action::ListProcesses {}
+        | Action::ListApps {}
+        | Action::Calculate { .. }
+        | Action::Countdown { .. }
+        | Action::WorldClock { .. } => Ok(Tier::Read),
         Action::WebSearch { .. }
         | Action::Lookup { .. }
         | Action::News { .. }

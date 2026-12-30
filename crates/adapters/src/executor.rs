@@ -9,6 +9,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::oneshot;
 
+use crate::calculate::calculate;
 use crate::lookup::lookup;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -104,6 +105,11 @@ impl Executor for ExecutorProcess {
             return Ok(lookup(action)
                 .await
                 .unwrap_or_else(|reason| Response::Failed { reason }));
+        }
+        if let Request::Run { action, .. } = &request
+            && action.local()
+        {
+            return Ok(calculate(action).unwrap_or_else(|reason| Response::Failed { reason }));
         }
         let mut running = match self.running.take() {
             Some(running) => running,
