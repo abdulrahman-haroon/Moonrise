@@ -6,6 +6,7 @@
     <title>Moonrise promo</title>
     <script src="gen/gsap.min.js"></script>
     <script src="gen/shader.js"></script>
+    <script src="gen/levels.js"></script>
     <style>
       @font-face {
         font-family: 'App';
@@ -51,17 +52,6 @@
         width: 220px;
         height: 220px;
       }
-      #ring {
-        position: absolute;
-        left: 258px;
-        top: 20px;
-        width: 104px;
-        height: 104px;
-        box-sizing: border-box;
-        border: 2px solid #ffc069;
-        border-radius: 50%;
-        opacity: 0;
-      }
       #tag {
         position: absolute;
         left: 310px;
@@ -90,11 +80,8 @@
         font-size: 15px;
         line-height: 1.45;
       }
-      #reply {
-        width: 300px;
-      }
-      #confirm {
-        width: 370px;
+      .say {
+        width: 460px;
       }
       .line {
         font-weight: 500;
@@ -103,40 +90,8 @@
         display: inline-block;
         white-space: pre;
       }
-      dl {
-        display: grid;
-        grid-template-columns: auto 1fr;
-        gap: 4px 16px;
-        margin: 12px 0;
-        padding: 0 8px;
-        text-align: left;
-        font-size: 13px;
-      }
-      dt {
-        opacity: 0.8;
-      }
-      dd {
-        margin: 0;
-        font-weight: 600;
-      }
-      .actions {
-        display: flex;
-        gap: 10px;
-        justify-content: center;
-        margin: 10px 0;
-      }
-      .button {
-        padding: 6px 16px;
-        border-radius: 8px;
-        background: #111c33;
-        font-size: 13px;
-        font-weight: 600;
-      }
-      #go {
-        background: #7fb0ff;
-        color: #061433;
-      }
       .note {
+        margin-top: 6px;
         font-size: 12px;
       }
       .where {
@@ -144,12 +99,6 @@
         font-size: 12px;
         font-weight: 600;
         color: #ffc069;
-      }
-      #pointer {
-        position: absolute;
-        left: 0;
-        top: 0;
-        width: 56px;
       }
       .words {
         position: absolute;
@@ -167,48 +116,117 @@
         font-size: 124px;
       }
       #spoken {
-        top: 850px;
-        font-size: 84px;
+        top: 750px;
+        font-size: 66px;
       }
       #alias {
-        top: 970px;
+        top: 950px;
         font-size: 44px;
         font-weight: 400;
         color: #a9bbdb;
       }
-      #asks {
-        left: 110px;
-        top: 350px;
-        width: 620px;
-        font-size: 118px;
+      #once {
+        top: 850px;
+        font-size: 84px;
+      }
+      #sped {
+        right: 70px;
+        top: 990px;
+        font-size: 34px;
+        font-weight: 400;
+        color: #a9bbdb;
+      }
+      #map {
+        position: absolute;
+        inset: 0;
+      }
+      #map div,
+      #map p {
+        position: absolute;
+        box-sizing: border-box;
+        text-align: center;
+        font-weight: 600;
+      }
+      #pc {
+        left: 170px;
+        top: 90px;
+        width: 1180px;
+        height: 580px;
+        border: 5px solid #7fb0ff;
+        border-radius: 48px;
+        background: #1557d61f;
+      }
+      #pc-name {
+        left: 220px;
+        top: 120px;
+        font-size: 52px;
+        color: #7fb0ff;
+      }
+      .chip {
+        top: 520px;
+        width: 500px;
+        padding: 22px 0 28px;
+        border-radius: 24px;
+        background: #061434;
+        font-size: 46px;
+      }
+      #net {
+        left: 1500px;
+        top: 260px;
+        width: 320px;
+        height: 240px;
+        padding-top: 82px;
+        border: 5px dashed #a9bbdb;
+        border-radius: 50%;
+        color: #a9bbdb;
+        font-size: 48px;
+      }
+      #wire {
+        left: 1355px;
+        top: 378px;
+        width: 145px;
+        border-top: 5px dashed #a9bbdb;
+      }
+      #web {
+        left: 1420px;
+        top: 530px;
+        width: 480px;
+        color: #a9bbdb;
+        font-size: 40px;
       }
       #local {
-        top: 700px;
+        top: 740px;
         font-size: 92px;
       }
+      #stays {
+        top: 890px;
+        font-size: 52px;
+        font-weight: 400;
+        color: #a9bbdb;
+      }
       #name {
-        top: 500px;
-        font-size: 190px;
+        top: 450px;
+        font-size: 180px;
       }
       #tagline {
-        top: 725px;
-        font-size: 68px;
+        top: 670px;
+        font-size: 70px;
         font-weight: 400;
       }
       #cta {
-        top: 850px;
-        font-size: 52px;
+        top: 810px;
+        font-size: 54px;
       }
       #cta span {
         display: inline-block;
-        padding: 14px 44px 18px;
+        padding: 16px 48px 22px;
         border-radius: 99px;
         background: #7fb0ff;
         color: #061433;
       }
       #meta {
-        top: 985px;
-        font-size: 40px;
+        top: 970px;
+        font-size: 44px;
         font-weight: 400;
         color: #a9bbdb;
       }
@@ -221,52 +239,53 @@
       data-start="0"
       data-width="1920"
       data-height="1080"
-      data-duration="17"
+      data-duration="24"
     >
       <div id="light"></div>
       <div id="stage">
         <canvas id="orb" width="1000" height="1000"></canvas>
-        <div id="ring"></div>
         <p id="tag">Listening</p>
+        <div id="steps" class="say">
+          <p class="line" id="step">Check the weather in Tokyo</p>
+          <p class="where">Leaves this PC</p>
+        </div>
         <div id="reply" class="say">
           <p class="line">
-            <span>It’s </span><span>9:41 </span><span>PM </span><span>in </span><span>Tokyo.</span>
+            Lisbon has better weather this week with milder temperatures and less rain compared to
+            Tokyo’s colder, wetter conditions. £500 equals 103,780 yen and 598.90 euros.
           </p>
-        </div>
-        <div id="confirm" class="say">
-          <p class="line">Shall I go ahead?</p>
-          <dl>
-            <dt>Action</dt>
-            <dd>Send the open email</dd>
-            <dt>Window</dt>
-            <dd>Gmail: Friday plans</dd>
-          </dl>
-          <div class="actions">
-            <span class="button" id="go">Go ahead</span><span class="button">Cancel</span>
-          </div>
-          <p class="note">Or hold Ctrl+Alt+Period and say “confirm”.</p>
+          <p class="note">Source: Open-Meteo, Frankfurter, rates dated 2026-12-30</p>
           <p class="where">Leaves this PC</p>
         </div>
       </div>
       <p id="hook" class="words centred">Just say the word.</p>
-      <p id="spoken" class="words centred">“Hey Nova, what time is it in Tokyo?”</p>
+      <p id="spoken" class="words centred">
+        “Hey Nova, Tokyo or Lisbon this week: which has better<br />weather, and what is £500 in yen
+        and in euros?”
+      </p>
       <p id="alias" class="words centred">Nova is a name you choose</p>
-      <p id="asks" class="words">It asks before it sends.</p>
-      <p id="local" class="words centred">Speech and thinking stay on your PC.</p>
+      <p id="once" class="words centred">Four lookups. You asked once.</p>
+      <p id="sped" class="words">Sped up</p>
+      <div id="map">
+        <div id="pc"></div>
+        <p id="pc-name">Your PC</p>
+        <p class="chip" style="left: 230px">Speech recognition</p>
+        <p class="chip" style="left: 790px">AI model</p>
+        <div id="wire"></div>
+        <p id="net">Internet</p>
+        <p id="web">Web lookups</p>
+      </div>
+      <p id="local" class="words centred">The assistant runs on your PC.</p>
+      <p id="stays" class="words centred">Speech and AI stay local. Web lookups go online.</p>
       <p id="name" class="words centred">Moonrise</p>
-      <p id="tagline" class="words centred">Your voice. Your PC.</p>
-      <p id="cta" class="words centred"><span></span></p>
-      <p id="meta" class="words centred">Open source, for Windows 11</p>
-      <svg id="pointer" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4 2v18l5-5 3.5 7 3.5-1.6-3.4-6.9H20z" fill="#fff" stroke="#061434" />
-      </svg>
-      <audio id="bed" src="gen/bed.wav" data-start="0" data-duration="17" data-volume="1"></audio>
+      <p id="tagline" class="words centred">Your voice. Your AI. Your PC.</p>
+      <p id="cta" class="words centred"><span>github.com/abdulrahman-haroon/Moonrise</span></p>
+      <p id="meta" class="words centred">Runs locally on Windows 11. Open source.</p>
+      <audio id="bed" src="gen/mix.wav" data-start="0" data-duration="24" data-volume="1"></audio>
     </div>
     <script>
-      const DOWNLOAD_LINK = '[your-link-here]';
-      const LENGTH = 17;
+      const LENGTH = 24;
       const FPS = 60;
-      document.querySelector('#cta span').textContent = `Download free: ${DOWNLOAD_LINK}`;
 
       const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
       const look = (a, b, p) => ({ a: hex(a), b: hex(b), p });
@@ -275,27 +294,19 @@
         listening: look('#0a6cff', '#00b3ff', [0.45, 1.8, 1, 0]),
         thinking: look('#1d4ed8', '#7c3aed', [0.55, 3.6, 1, 0]),
         replying: look('#0369a1', '#2563eb', [0.15, 0.6, 1, 0]),
-        confirm: look('#c2640a', '#f59e0b', [0, 0.12, 1, 0]),
         executing: look('#1d4ed8', '#0ea5e9', [0.12, 2.4, 1, 0]),
-        done: look('#0f8a7a', '#2563eb', [0, 0.3, 1, 0]),
       };
       const STATES = [
         [0, 'idle'],
-        [1.2, 'listening'],
-        [4.5, 'thinking'],
-        [5.2, 'replying'],
-        [7, 'confirm'],
-        [10.2, 'executing'],
-        [10.9, 'done'],
-        [11.5, 'idle'],
-        [12, 'replying'],
-        [13.5, 'idle'],
+        [1.6, 'listening'],
+        [9, 'thinking'],
+        [9.3, 'executing'],
+        [12.7, 'thinking'],
+        [13, 'replying'],
+        [18.4, 'idle'],
+        [19, 'replying'],
+        [21.2, 'idle'],
       ];
-
-      const voice = (t) =>
-        t > 1.2 && t < 4.4
-          ? 0.35 + 0.25 * Math.sin(t * 11) * Math.sin(t * 3.3) + 0.15 * Math.sin(t * 23)
-          : 0;
 
       const frames = [];
       const now = structuredClone(LOOKS.idle);
@@ -309,7 +320,7 @@
           LOOKS[state][key].forEach((v, n) => (now[key][n] += (v - now[key][n]) * blend));
         phase += now.p[1] / FPS;
         const input =
-          state === 'listening' ? Math.max(voice(t), 0.22 + 0.14 * Math.sin(t * 6)) : 0;
+          state === 'listening' ? Math.max(LEVELS[i], 0.22 + 0.14 * Math.sin(t * 6)) : 0;
         level += (input - level) * Math.min(1, 18 / FPS);
         frames.push({ t, phase, level, a: [...now.a], b: [...now.b], p: [...now.p] });
       }
@@ -338,7 +349,16 @@
       gl.viewport(0, 0, canvas.width, canvas.height);
       const at = (name) => gl.getUniformLocation(program, name);
 
+      const STEPS = [
+        'Check the weather in Tokyo',
+        'Check the weather in Lisbon',
+        'Check GBP to JPY',
+        'Check GBP to EUR',
+      ];
+
       function draw(time) {
+        const index = Math.min(3, Math.max(0, Math.floor((time - 9.3) / 0.85)));
+        document.getElementById('step').textContent = STEPS[index];
         const f = frames[Math.min(frames.length - 1, Math.max(0, Math.round(time * FPS)))];
         gl.uniform2f(at('uRes'), canvas.width, canvas.height);
         gl.uniform1f(at('uTime'), f.t);
@@ -364,69 +384,54 @@
       const move = (to, when, duration = 1) =>
         tl.to('#stage', { ...to, duration, ease: 'power3.inOut' }, when);
 
-      gsap.set('#tag, #reply, #confirm, #pointer', { opacity: 0 });
-      gsap.set('#spoken, #alias, #asks, #local, #name, #tagline, #cta, #meta', { opacity: 0 });
-      tl.fromTo('#stage', place(1.3, 960, 420), { ...place(1.7, 960, 420), duration: 1.2 }, 0);
-      tl.fromTo('#light', { opacity: 0.25 }, { opacity: 0.6, duration: 1.2 }, 0);
-      enter('#hook', 0.15);
-      leave('#hook', 1.8);
-
-      move(place(3.4, 960, 320), 1.2);
-      tl.to('#light', { opacity: 1, duration: 0.6 }, 1.2);
-      tl.to('#tag', { opacity: 1, duration: 0.2 }, 1.45);
-      enter('#spoken', 2.1);
-      enter('#alias', 2.6);
-      tl.to('#tag', { opacity: 0, duration: 0.2 }, 4.5);
-      tl.fromTo(
-        '#reply',
-        { opacity: 0, scaleY: 0.6, transformOrigin: 'top' },
-        { opacity: 1, scaleY: 1, duration: 0.3 },
-        5.1,
-      );
-      tl.fromTo(
-        '#reply span',
-        { opacity: 0, y: -8, filter: 'blur(8px)' },
-        { opacity: 1, y: 0, filter: 'blur(0px)', duration: 0.45, stagger: 0.09 },
-        5.2,
-      );
-      leave('#spoken, #alias', 6.4);
-      leave('#reply', 6.5);
-
-      move(place(3, 1310, 210), 6.5, 0.9);
-      enter('#asks', 6.9);
-      tl.fromTo(
-        '#confirm',
-        { opacity: 0, scaleY: 0.6, transformOrigin: 'top' },
-        { opacity: 1, scaleY: 1, duration: 0.45 },
-        7.3,
-      );
-      for (const when of [7.3, 8.9])
+      gsap.set('#tag, #steps, #reply, #map', { opacity: 0 });
+      gsap.set('#spoken, #alias, #once, #sped, #local, #stays', { opacity: 0 });
+      gsap.set('#name, #tagline, #cta, #meta', { opacity: 0 });
+      const show = (target, when, duration = 0.3) => tl.to(target, { opacity: 1, duration }, when);
+      const hide = (target, when) => tl.to(target, { opacity: 0, duration: 0.3 }, when);
+      const unfold = (target, when) =>
         tl.fromTo(
-          '#ring',
-          { scale: 0.9, opacity: 0.9 },
-          { scale: 1.7, opacity: 0, duration: 1.6, ease: 'power1.out', immediateRender: false },
+          target,
+          { opacity: 0, scaleY: 0.6, transformOrigin: 'top' },
+          { opacity: 1, scaleY: 1, duration: 0.35 },
           when,
         );
-      tl.fromTo(
-        '#pointer',
-        { x: 1760, y: 1020 },
-        { x: 1195, y: 722, duration: 1.1, ease: 'power2.inOut', immediateRender: false },
-        8.8,
-      );
-      tl.to('#pointer', { opacity: 1, duration: 0.2 }, 8.8);
-      tl.to('#go', { scale: 0.92, duration: 0.1, yoyo: true, repeat: 1 }, 10.05);
-      leave('#confirm, #pointer', 10.4);
-      leave('#asks', 11.1);
 
-      move(place(3, 960, 390), 11.2);
-      enter('#local', 11.7);
-      leave('#local', 13.3);
+      tl.fromTo('#stage', place(1.3, 960, 420), { ...place(1.7, 960, 420), duration: 1.6 }, 0);
+      tl.fromTo('#light', { opacity: 0.25 }, { opacity: 0.6, duration: 1.4 }, 0);
+      enter('#hook', 0.15);
+      leave('#hook', 1.6);
 
-      move(place(2.5, 960, 270), 13.5);
-      enter('#name', 14);
-      enter('#tagline', 14.4);
-      enter('#cta', 14.8);
-      enter('#meta', 15.1);
+      move(place(3.2, 960, 330), 1.5);
+      tl.to('#light', { opacity: 1, duration: 0.6 }, 1.5);
+      show('#tag', 1.75, 0.2);
+      enter('#spoken', 2.1);
+      enter('#alias', 2.6);
+      hide('#tag', 8.9);
+      leave('#spoken, #alias', 9);
+
+      move(place(3, 960, 250), 9, 0.6);
+      unfold('#steps', 9.3);
+      enter('#once', 9.8);
+      show('#sped', 9.5);
+      hide('#steps, #sped', 12.6);
+      leave('#once', 12.6);
+
+      unfold('#reply', 13);
+      leave('#reply', 18.1);
+
+      move(place(1.9, 760, 290), 18.2, 0.7);
+      show('#map', 18.5, 0.5);
+      enter('#local', 18.7);
+      enter('#stays', 19);
+      leave('#map', 20.9);
+      leave('#local, #stays', 20.9);
+
+      move(place(2.4, 960, 240), 21, 0.8);
+      enter('#name', 21.3);
+      enter('#tagline', 21.5);
+      enter('#cta', 21.7);
+      enter('#meta', 21.9);
 
       const clock = { t: 0 };
       tl.to(

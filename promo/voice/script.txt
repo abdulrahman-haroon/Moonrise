@@ -1,0 +1,8 @@
+Voice: Kokoro-82M (https://huggingface.co/hexgrad/Kokoro-82M), Apache-2.0, generated with `hyperframes tts`.
+
+hook    af_heart    1.00   Just say the word.
+ask     am_michael  1.12   Hey Nova. Tokyo or Lisbon this week: which has better weather, and what is five hundred pounds in yen and in euros?
+steps   af_heart    1.00   Moonrise does the legwork for you.
+answer  af_heart    1.00   One question, and a clear answer.
+local   af_heart    1.00   The assistant runs right on your PC.
+end     af_heart    1.00   Moonrise. Free and open source.
