@@ -24,9 +24,23 @@ copyFileSync(require.resolve('gsap/dist/gsap.min.js'), 'gen/gsap.min.js');
 copyFileSync(join(process.env.WINDIR, 'Fonts', 'SegUIVar.ttf'), 'gen/SegUIVar.ttf');
 
 const rate = 48000;
-const seconds = 24;
+const seconds = 63;
 const samples = rate * seconds;
-const lines = { hook: 0.45, ask: 1.9, steps: 9.6, answer: 13.3, local: 18.6, end: 21.5 };
+const lines = {
+  hook: 0.5,
+  name: 3.1,
+  ask: 4.7,
+  steps: 12.6,
+  answer: 17.4,
+  local: 24.6,
+  daysask: 32.9,
+  days: 39.3,
+  adaask: 42.4,
+  ada: 45.9,
+  bankask: 51.9,
+  bank: 54.7,
+  end: 58.7,
+};
 
 const voice = new Float32Array(samples);
 const speaking = [];
@@ -138,8 +152,8 @@ const env = {
 };
 const cli = join(dirname(require.resolve('hyperframes/package.json')), 'dist', 'cli.js');
 const video = 'out/moonrise-promo.mp4';
-execFileSync(process.execPath, [cli, 'render', '.', '--fps', '60', '--quality', 'high', '--output', video], {
+execFileSync(process.execPath, [cli, 'render', '.', '--fps', '60', '--crf', '24', '--output', video], {
   stdio: 'inherit',
   env,
 });
-execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-ss', '23.5', '-i', video, '-frames:v', '1', 'out/moonrise-poster.png']);
+execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-ss', '62.5', '-i', video, '-frames:v', '1', 'out/moonrise-poster.png']);

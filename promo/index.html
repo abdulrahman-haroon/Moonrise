@@ -100,6 +100,14 @@
         font-weight: 600;
         color: #ffc069;
       }
+
+      #grid {
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(#7fb0ff33 2px, transparent 2.5px);
+        background-size: 48px 48px;
+        mask-image: radial-gradient(closest-side at 50% 40%, #000, transparent);
+      }
       .words {
         position: absolute;
         font-weight: 600;
@@ -111,27 +119,50 @@
         width: 1920px;
         text-align: center;
       }
+      .copy {
+        position: absolute;
+        left: 100px;
+        top: 0;
+        width: 660px;
+        height: 1080px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 36px;
+      }
+      .copy h2 {
+        margin: 0;
+        font-size: 92px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        line-height: 1.08;
+      }
+      .copy p {
+        font-size: 44px;
+        line-height: 1.4;
+        color: #c3d2ee;
+      }
+      .quote {
+        left: 820px;
+        top: 590px;
+        width: 1040px;
+        text-align: center;
+        font-size: 52px;
+        line-height: 1.3;
+      }
       #hook {
-        top: 700px;
+        top: 730px;
         font-size: 124px;
       }
-      #spoken {
-        top: 750px;
-        font-size: 66px;
-      }
-      #alias {
-        top: 950px;
-        font-size: 44px;
+      #what {
+        top: 910px;
+        font-size: 50px;
         font-weight: 400;
-        color: #a9bbdb;
+        color: #c3d2ee;
       }
-      #once {
-        top: 850px;
-        font-size: 84px;
-      }
-      #sped {
-        right: 70px;
-        top: 990px;
+      #mark {
+        right: 60px;
+        bottom: 36px;
         font-size: 34px;
         font-weight: 400;
         color: #a9bbdb;
@@ -141,80 +172,131 @@
         inset: 0;
       }
       #map div,
-      #map p {
+      #map p,
+      #map span {
         position: absolute;
         box-sizing: border-box;
         text-align: center;
-        font-weight: 600;
+        white-space: nowrap;
+      }
+      #pipe-title {
+        top: 80px;
+        font-size: 100px;
+      }
+      #pipe-sub {
+        top: 225px;
+        font-size: 46px;
+        font-weight: 400;
+        color: #c3d2ee;
       }
       #pc {
-        left: 170px;
-        top: 90px;
-        width: 1180px;
-        height: 580px;
+        left: 50px;
+        top: 340px;
+        width: 1820px;
+        height: 440px;
         border: 5px solid #7fb0ff;
         border-radius: 48px;
         background: #1557d61f;
       }
       #pc-name {
-        left: 220px;
-        top: 120px;
-        font-size: 52px;
+        left: 100px;
+        top: 362px;
+        font-size: 48px;
+        font-weight: 600;
         color: #7fb0ff;
       }
-      .chip {
-        top: 520px;
-        width: 500px;
-        padding: 22px 0 28px;
+      #map .node {
+        top: 500px;
+        width: 270px;
+        height: 170px;
+        padding-top: 32px;
         border-radius: 24px;
+        border: 3px solid #263a61;
         background: #061434;
-        font-size: 46px;
+        font-size: 42px;
+        font-weight: 600;
       }
-      #net {
-        left: 1500px;
-        top: 260px;
-        width: 320px;
-        height: 240px;
-        padding-top: 82px;
-        border: 5px dashed #a9bbdb;
-        border-radius: 50%;
-        color: #a9bbdb;
-        font-size: 48px;
-      }
-      #wire {
-        left: 1355px;
-        top: 378px;
-        width: 145px;
-        border-top: 5px dashed #a9bbdb;
-      }
-      #web {
-        left: 1420px;
-        top: 530px;
-        width: 480px;
-        color: #a9bbdb;
-        font-size: 40px;
-      }
-      #local {
-        top: 740px;
-        font-size: 92px;
-      }
-      #stays {
-        top: 890px;
-        font-size: 52px;
+      #map .node span {
+        left: 0;
+        top: 100px;
+        width: 100%;
+        font-size: 30px;
         font-weight: 400;
         color: #a9bbdb;
       }
+      #track {
+        left: 250px;
+        top: 583px;
+        width: 1415px;
+        border-top: 5px dashed #7fb0ff80;
+      }
+      #pulse {
+        left: 236px;
+        top: 571px;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: #00b3ff;
+        box-shadow: 0 0 36px 12px #00b3ff99;
+      }
+      #voice-name {
+        left: 80px;
+        top: 690px;
+        width: 220px;
+        font-size: 36px;
+        font-weight: 600;
+      }
+      #loop {
+        left: 765px;
+        top: 455px;
+        width: 620px;
+        height: 45px;
+        border: 4px dashed #a9bbdb;
+        border-bottom: 0;
+        border-radius: 30px 30px 0 0;
+      }
+      #loop-name {
+        left: 765px;
+        top: 400px;
+        width: 620px;
+        font-size: 32px;
+        color: #a9bbdb;
+      }
+      #wire {
+        left: 1383px;
+        top: 670px;
+        height: 200px;
+        border-left: 5px dashed #a9bbdb;
+      }
+      #net {
+        left: 1215px;
+        top: 870px;
+        width: 340px;
+        height: 150px;
+        padding-top: 40px;
+        border: 5px dashed #a9bbdb;
+        border-radius: 50%;
+        color: #a9bbdb;
+        font-size: 46px;
+        font-weight: 600;
+      }
+      #web {
+        left: 1590px;
+        top: 920px;
+        font-size: 38px;
+        color: #a9bbdb;
+      }
       #name {
-        top: 450px;
+        top: 420px;
         font-size: 180px;
       }
       #tagline {
-        top: 670px;
+        top: 640px;
         font-size: 70px;
         font-weight: 400;
       }
       #cta {
-        top: 810px;
+        top: 780px;
         font-size: 54px;
       }
       #cta span {
@@ -225,10 +307,10 @@
         color: #061433;
       }
       #meta {
-        top: 970px;
-        font-size: 44px;
+        top: 945px;
+        font-size: 40px;
         font-weight: 400;
-        color: #a9bbdb;
+        color: #c3d2ee;
       }
     </style>
   </head>
@@ -239,52 +321,99 @@
       data-start="0"
       data-width="1920"
       data-height="1080"
-      data-duration="24"
+      data-duration="63"
     >
       <div id="light"></div>
+      <div id="grid"></div>
       <div id="stage">
         <canvas id="orb" width="1000" height="1000"></canvas>
         <p id="tag">Listening</p>
-        <div id="steps" class="say">
-          <p class="line" id="step">Check the weather in Tokyo</p>
+        <div id="trip-steps" class="say">
+          <p class="line" id="trip-steps-line"></p>
           <p class="where">Leaves this PC</p>
         </div>
-        <div id="reply" class="say">
-          <p class="line">
-            Lisbon has better weather this week with milder temperatures and less rain compared to
-            Tokyo’s colder, wetter conditions. £500 equals 103,780 yen and 598.90 euros.
-          </p>
+        <div id="trip" class="say">
+          <p class="line">Lisbon has better weather this week with milder temperatures and less rain compared to Tokyo’s colder, wetter conditions. £500 equals 103,780 yen and 598.90 euros.</p>
           <p class="note">Source: Open-Meteo, Frankfurter, rates dated 2026-12-30</p>
           <p class="where">Leaves this PC</p>
         </div>
+        <div id="days-steps" class="say">
+          <p class="line" id="days-steps-line"></p>
+        </div>
+        <div id="days" class="say">
+          <p class="line">There are 61 days until March 1st, and it is currently 4:05 AM on Thursday, December 31st in Sydney.</p>
+        </div>
+        <div id="ada-steps" class="say">
+          <p class="line" id="ada-steps-line"></p>
+          <p class="where">Leaves this PC</p>
+        </div>
+        <div id="ada" class="say">
+          <p class="line">Ada Lovelace (10 December 1815 – 27 November 1852) was an English mathematician and writer known for her work on Charles Babbage’s analytical engine. She is often considered the first computer programmer because she recognized that the machine could be used for applications beyond pure calculation.</p>
+          <p class="note">Source: Wikipedia, Ada Lovelace</p>
+          <p class="where">Leaves this PC</p>
+        </div>
+        <div id="bank" class="say">
+          <p class="line">I never open banking sites</p>
+        </div>
       </div>
-      <p id="hook" class="words centred">Just say the word.</p>
-      <p id="spoken" class="words centred">
-        “Hey Nova, Tokyo or Lisbon this week: which has better<br />weather, and what is £500 in yen
-        and in euros?”
-      </p>
-      <p id="alias" class="words centred">Nova is a name you choose</p>
-      <p id="once" class="words centred">Four lookups. You asked once.</p>
-      <p id="sped" class="words">Sped up</p>
+      <p id="hook" class="words centred">Your PC can answer back.</p>
+      <p id="what" class="words centred">A voice assistant for Windows, powered by AI on your own machine.</p>
+      <div id="c-name" class="copy">
+        <h2>Call it by name.</h2>
+        <p>Pick a wake name and just speak. Your speech is turned into text on your PC.</p>
+      </div>
+      <div id="c-steps" class="copy">
+        <h2>One request, many steps.</h2>
+        <p>The local model picks a tool, reads the result, then picks the next one.</p>
+      </div>
+      <div id="c-answer" class="copy">
+        <h2>One clear answer.</h2>
+        <p>The reply is checked against what was really done, and shows its sources.</p>
+      </div>
+      <div id="c-days" class="copy">
+        <h2>No web needed.</h2>
+        <p>Dates and times are worked out by code on your machine. Nothing goes online.</p>
+      </div>
+      <div id="c-ada" class="copy">
+        <h2>It names its source.</h2>
+        <p>Facts come from Wikipedia and the card says so. This lookup goes online.</p>
+      </div>
+      <div id="c-bank" class="copy">
+        <h2>Rules live in code.</h2>
+        <p>The model only proposes actions. A policy engine decides, and banking sites are always refused.</p>
+      </div>
+      <p id="q-trip" class="words quote">“Hey Nova, Tokyo or Lisbon this week: which has better weather, and what is £500 in yen and in euros?”</p>
+      <p id="q-days" class="words quote">“How many days until the first of March, and what time is it in Sydney?”</p>
+      <p id="q-ada" class="words quote">“Who was Ada Lovelace?”</p>
+      <p id="q-bank" class="words quote">“Open examplebank.com”</p>
       <div id="map">
+        <p id="pipe-title" class="words centred">Runs on your own local LLM.</p>
+        <p id="pipe-sub" class="words centred">No cloud AI: what you say is understood and planned on this machine.</p>
         <div id="pc"></div>
         <p id="pc-name">Your PC</p>
-        <p class="chip" style="left: 230px">Speech recognition</p>
-        <p class="chip" style="left: 790px">AI model</p>
+        <div id="track"></div>
+        <div id="pulse"></div>
+        <p id="voice-name">Your voice</p>
+        <p class="node" style="left: 330px">Speech<span>whisper.cpp</span></p>
+        <p class="node" style="left: 630px">Local LLM<span>qwen3.5:9b, Ollama</span></p>
+        <p class="node" style="left: 930px">Policy<span>checked in code</span></p>
+        <p class="node" style="left: 1230px">Tools<span>apps and lookups</span></p>
+        <p class="node" style="left: 1530px">Answer<span>shown on screen</span></p>
+        <div id="loop"></div>
+        <p id="loop-name">result goes back for the next step</p>
         <div id="wire"></div>
         <p id="net">Internet</p>
-        <p id="web">Web lookups</p>
+        <p id="web">Web lookups only</p>
       </div>
-      <p id="local" class="words centred">The assistant runs on your PC.</p>
-      <p id="stays" class="words centred">Speech and AI stay local. Web lookups go online.</p>
       <p id="name" class="words centred">Moonrise</p>
       <p id="tagline" class="words centred">Your voice. Your AI. Your PC.</p>
       <p id="cta" class="words centred"><span>github.com/abdulrahman-haroon/Moonrise</span></p>
-      <p id="meta" class="words centred">Runs locally on Windows 11. Open source.</p>
-      <audio id="bed" src="gen/mix.wav" data-start="0" data-duration="24" data-volume="1"></audio>
+      <p id="meta" class="words centred">Open source, for Windows 11. Needs about 8 GB of video memory.</p>
+      <p id="mark" class="words"></p>
+      <audio id="bed" src="gen/mix.wav" data-start="0" data-duration="63" data-volume="1"></audio>
     </div>
     <script>
-      const LENGTH = 24;
+      const LENGTH = 63;
       const FPS = 60;
 
       const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
@@ -294,18 +423,48 @@
         listening: look('#0a6cff', '#00b3ff', [0.45, 1.8, 1, 0]),
         thinking: look('#1d4ed8', '#7c3aed', [0.55, 3.6, 1, 0]),
         replying: look('#0369a1', '#2563eb', [0.15, 0.6, 1, 0]),
+        error: look('#c81e2b', '#f87171', [1.3, 2.2, 1, 0]),
         executing: look('#1d4ed8', '#0ea5e9', [0.12, 2.4, 1, 0]),
       };
       const STATES = [
-        [0, 'idle'],
-        [1.6, 'listening'],
-        [9, 'thinking'],
-        [9.3, 'executing'],
-        [12.7, 'thinking'],
-        [13, 'replying'],
-        [18.4, 'idle'],
-        [19, 'replying'],
-        [21.2, 'idle'],
+        [0, 'listening'],
+        [2.4, 'idle'],
+        [4.6, 'listening'],
+        [12, 'thinking'],
+        [12.4, 'executing'],
+        [16.6, 'thinking'],
+        [17.1, 'replying'],
+        [23.4, 'idle'],
+        [32.8, 'listening'],
+        [37.2, 'thinking'],
+        [37.5, 'executing'],
+        [39, 'replying'],
+        [42.3, 'listening'],
+        [44.1, 'thinking'],
+        [44.4, 'executing'],
+        [45.4, 'replying'],
+        [51.8, 'listening'],
+        [54.2, 'error'],
+        [57.6, 'idle'],
+        [58.2, 'replying'],
+      ];
+      const STEPS = [
+        [12.4, 'trip-steps', 'Check the weather in Tokyo'],
+        [13.45, 'trip-steps', 'Check the weather in Lisbon'],
+        [14.5, 'trip-steps', 'Check GBP to JPY'],
+        [15.55, 'trip-steps', 'Check GBP to EUR'],
+        [37.5, 'days-steps', 'Count the days to 03-01'],
+        [38.25, 'days-steps', 'Check the time in Australia/Sydney'],
+        [44.4, 'ada-steps', 'Look up Ada Lovelace'],
+      ];
+      const MARKS = [
+        [4.6, 12, 'Simulated voice'],
+        [12.4, 17, 'Sped up'],
+        [32.8, 37.2, 'Simulated voice'],
+        [37.2, 39.2, 'Sped up'],
+        [42.3, 44.1, 'Simulated voice'],
+        [44.1, 45.6, 'Sped up'],
+        [51.8, 54.2, 'Simulated voice'],
       ];
 
       const frames = [];
@@ -349,16 +508,14 @@
       gl.viewport(0, 0, canvas.width, canvas.height);
       const at = (name) => gl.getUniformLocation(program, name);
 
-      const STEPS = [
-        'Check the weather in Tokyo',
-        'Check the weather in Lisbon',
-        'Check GBP to JPY',
-        'Check GBP to EUR',
-      ];
-
       function draw(time) {
-        const index = Math.min(3, Math.max(0, Math.floor((time - 9.3) / 0.85)));
-        document.getElementById('step').textContent = STEPS[index];
+        for (const card of ['trip-steps', 'days-steps', 'ada-steps']) {
+          const current = STEPS.findLast(([from, id]) => id === card && from <= time);
+          const first = STEPS.find(([, id]) => id === card);
+          document.getElementById(`${card}-line`).textContent = (current ?? first)[2];
+        }
+        const mark = MARKS.find(([from, to]) => time >= from && time < to);
+        document.getElementById('mark').textContent = mark ? mark[2] : '';
         const f = frames[Math.min(frames.length - 1, Math.max(0, Math.round(time * FPS)))];
         gl.uniform2f(at('uRes'), canvas.width, canvas.height);
         gl.uniform1f(at('uTime'), f.t);
@@ -384,9 +541,8 @@
       const move = (to, when, duration = 1) =>
         tl.to('#stage', { ...to, duration, ease: 'power3.inOut' }, when);
 
-      gsap.set('#tag, #steps, #reply, #map', { opacity: 0 });
-      gsap.set('#spoken, #alias, #once, #sped, #local, #stays', { opacity: 0 });
-      gsap.set('#name, #tagline, #cta, #meta', { opacity: 0 });
+      gsap.set('#tag, .say, #map, .copy, .quote', { opacity: 0 });
+      gsap.set('#hook, #what, #name, #tagline, #cta, #meta', { opacity: 0 });
       const show = (target, when, duration = 0.3) => tl.to(target, { opacity: 1, duration }, when);
       const hide = (target, when) => tl.to(target, { opacity: 0, duration: 0.3 }, when);
       const unfold = (target, when) =>
@@ -397,41 +553,83 @@
           when,
         );
 
-      tl.fromTo('#stage', place(1.3, 960, 420), { ...place(1.7, 960, 420), duration: 1.6 }, 0);
-      tl.fromTo('#light', { opacity: 0.25 }, { opacity: 0.6, duration: 1.4 }, 0);
-      enter('#hook', 0.15);
-      leave('#hook', 1.6);
+      const side = place(2.35, 1340, 270);
+      const listen = (from, to) => {
+        show('#tag', from, 0.2);
+        hide('#tag', to);
+      };
+      const scene = (target, from, to) => {
+        enter(target, from);
+        leave(target, to);
+      };
+      const card = (target, from, to) => {
+        unfold(target, from);
+        leave(target, to);
+      };
 
-      move(place(3.2, 960, 330), 1.5);
-      tl.to('#light', { opacity: 1, duration: 0.6 }, 1.5);
-      show('#tag', 1.75, 0.2);
-      enter('#spoken', 2.1);
-      enter('#alias', 2.6);
-      hide('#tag', 8.9);
-      leave('#spoken, #alias', 9);
+      tl.fromTo('#stage', place(0.4, 960, 400), { ...place(3, 960, 400), duration: 1.1 }, 0);
+      tl.fromTo('#light', { opacity: 0.2 }, { opacity: 1, duration: 1.2 }, 0);
+      scene('#hook', 0.3, 2.7);
+      scene('#what', 1, 2.7);
 
-      move(place(3, 960, 250), 9, 0.6);
-      unfold('#steps', 9.3);
-      enter('#once', 9.8);
-      show('#sped', 9.5);
-      hide('#steps, #sped', 12.6);
-      leave('#once', 12.6);
+      move(side, 2.8, 0.9);
+      scene('#c-name', 3.2, 11.9);
+      listen(4.6, 11.9);
+      scene('#q-trip', 4.7, 12);
 
-      unfold('#reply', 13);
-      leave('#reply', 18.1);
+      scene('#c-steps', 12.3, 16.6);
+      card('#trip-steps', 12.4, 16.7);
+      scene('#c-answer', 17, 23.1);
+      card('#trip', 17.1, 23.1);
 
-      move(place(1.9, 760, 290), 18.2, 0.7);
-      show('#map', 18.5, 0.5);
-      enter('#local', 18.7);
-      enter('#stays', 19);
-      leave('#map', 20.9);
-      leave('#local, #stays', 20.9);
+      move(place(1.15, 190, 585), 23.3, 0.7);
+      show('#map', 23.9, 0.4);
+      const nodes = document.querySelectorAll('#map .node');
+      for (const [start, duration] of [
+        [24.6, 4.6],
+        [29.3, 2.6],
+      ]) {
+        tl.fromTo(
+          '#pulse',
+          { x: 0 },
+          { x: 1415, duration, ease: 'none', immediateRender: false },
+          start,
+        );
+        [214, 514, 814, 1114, 1414].forEach((offset, n) =>
+          tl.to(
+            nodes[n],
+            { borderColor: '#00b3ff', duration: 0.2, yoyo: true, repeat: 1, repeatDelay: 0.25 },
+            start + (duration * offset) / 1415 - 0.3,
+          ),
+        );
+      }
+      leave('#map', 31.9);
 
-      move(place(2.4, 960, 240), 21, 0.8);
-      enter('#name', 21.3);
-      enter('#tagline', 21.5);
-      enter('#cta', 21.7);
-      enter('#meta', 21.9);
+      move(side, 32, 0.9);
+      scene('#c-days', 32.6, 41.6);
+      listen(32.8, 37.1);
+      scene('#q-days', 32.9, 37.1);
+      card('#days-steps', 37.4, 38.8);
+      card('#days', 39, 41.6);
+
+      scene('#c-ada', 42, 51.2);
+      listen(42.3, 44);
+      scene('#q-ada', 42.4, 44);
+      card('#ada-steps', 44.3, 45.2);
+      card('#ada', 45.4, 51.2);
+
+      scene('#c-bank', 51.6, 57.6);
+      listen(51.8, 54);
+      scene('#q-bank', 51.9, 54);
+      card('#bank', 54.2, 57.6);
+      for (const [dx, when] of [[-30, 54.2], [30, 54.3], [-30, 54.4], [0, 54.5]])
+        tl.to('#orb', { x: dx / 2.35, duration: 0.1 }, when);
+
+      move(place(2.4, 960, 230), 57.8, 0.9);
+      enter('#name', 58.4);
+      enter('#tagline', 58.7);
+      enter('#cta', 59);
+      enter('#meta', 59.3);
 
       const clock = { t: 0 };
       tl.to(

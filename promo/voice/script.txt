@@ -1,8 +1,16 @@
 Voice: Kokoro-82M (https://huggingface.co/hexgrad/Kokoro-82M), Apache-2.0, generated with `hyperframes tts`.
+Columns: file, voice, speed, line. af_heart narrates; am_michael speaks the requests.
 
-hook    af_heart    1.00   Just say the word.
+hook    af_heart    1.00   Your PC can answer back.
+name    af_heart    1.00   Say its name, and ask.
 ask     am_michael  1.12   Hey Nova. Tokyo or Lisbon this week: which has better weather, and what is five hundred pounds in yen and in euros?
-steps   af_heart    1.00   Moonrise does the legwork for you.
-answer  af_heart    1.00   One question, and a clear answer.
-local   af_heart    1.00   The assistant runs right on your PC.
-end     af_heart    1.00   Moonrise. Free and open source.
+steps   af_heart    1.00   It plans the job, then works through it.
+answer  af_heart    1.00   One question. One clear answer.
+local   af_heart    1.00   Speech and thinking run on your own local model. Only web lookups go online.
+daysask am_michael  1.05   How many days until the first of March, and what time is it in Sydney?
+days    af_heart    1.00   Answered without going online.
+adaask  am_michael  0.92   Who was Ada Lovelace?
+ada     af_heart    1.00   It reads the source, and tells you which.
+bankask am_michael  1.00   Open example bank dot com.
+bank    af_heart    1.00   Some things it will never do.
+end     af_heart    1.00   Moonrise. Free, open source, and yours.
