@@ -7,11 +7,11 @@
 A voice assistant for Windows that runs its speech and AI models on your own machine.<br>
 No account. No API keys. No cloud AI.
 
-<a href="media/moonrise-promo.mp4">
+<a href="media/moonrise-promo.mp4?raw=true">
   <img src="media/moonrise-poster.png" alt="Watch the Moonrise video" width="800">
 </a>
 
-**[▶ Watch the 63-second video](media/moonrise-promo.mp4)**
+**[▶ Get the 63-second video](media/moonrise-promo.mp4?raw=true)**
 
 **[⬇ Download for Windows 11](https://github.com/abdulrahman-haroon/Moonrise/releases/latest)**
 
