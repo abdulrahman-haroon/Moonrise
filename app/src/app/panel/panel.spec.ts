@@ -16,6 +16,7 @@ const CONFIG: Config = {
   nickname: 'Nova',
   wake: false,
   preferences: [],
+  claude: false,
 };
 const HEALTH = {
   microphone: true,
@@ -163,6 +164,7 @@ describe('Panel', () => {
 
   it.each([
     { page: 'General', selector: '#read_aloud', on: false },
+    { page: 'General', selector: '#claude', on: false },
     { page: 'Permissions', selector: '.tiles input', on: true },
   ])('puts a $page switch back and explains when saving fails', async (test) => {
     answers['save'] = new Error('Disk full');

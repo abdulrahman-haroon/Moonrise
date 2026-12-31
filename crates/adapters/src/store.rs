@@ -22,6 +22,7 @@ pub struct Config {
     pub nickname: String,
     pub wake: bool,
     pub preferences: Vec<String>,
+    pub claude: bool,
 }
 
 impl Default for Config {
@@ -38,6 +39,7 @@ impl Default for Config {
             nickname: String::new(),
             wake: false,
             preferences: Vec::new(),
+            claude: false,
         }
     }
 }

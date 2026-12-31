@@ -39,6 +39,7 @@ export interface Config {
   nickname: string;
   wake: boolean;
   preferences: string[];
+  claude: boolean;
 }
 
 export interface Model {

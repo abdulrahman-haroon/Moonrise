@@ -4,7 +4,9 @@ use moonrise_core::{Outcome, Planner, Turn};
 use moonrise_domain::action::{Action, SETTINGS_PAGES};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::sync::OnceCell;
 
+use crate::claude;
 use crate::lookup::weekday;
 use crate::store::now;
 
@@ -103,6 +105,8 @@ pub struct Ollama {
     http: reqwest::Client,
     pub model: String,
     pub preferences: Vec<String>,
+    pub claude: bool,
+    cloud: OnceCell<anthropic::Client>,
 }
 
 fn tool(name: &str, description: &str, fields: &[(&str, &str)]) -> Value {
@@ -340,6 +344,8 @@ impl Ollama {
             http,
             model,
             preferences: Vec::new(),
+            claude: false,
+            cloud: OnceCell::new(),
         })
     }
 
@@ -365,6 +371,13 @@ impl Ollama {
         tools: Option<&Value>,
         think: bool,
     ) -> Result<Value, String> {
+        if self.claude {
+            let client = self
+                .cloud
+                .get_or_try_init(|| async { claude::client() })
+                .await?;
+            return claude::chat(client, messages, tools, think).await;
+        }
         let mut body = json!({
             "model": self.model,
             "stream": false,
@@ -660,6 +673,9 @@ fn reply(message: &Value) -> Result<Action, String> {
 
 impl Planner for Ollama {
     fn warm(&mut self) {
+        if self.claude {
+            return;
+        }
         let body = json!({
             "model": self.model,
             "keep_alive": KEEP,

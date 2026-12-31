@@ -175,6 +175,7 @@ pub struct Change {
     nickname: String,
     wake: bool,
     preferences: Vec<String>,
+    claude: bool,
 }
 
 #[tauri::command]
@@ -192,6 +193,7 @@ pub fn save(app: AppHandle, state: State<'_, App>, change: Change) -> Result<(),
     config.nickname = change.nickname;
     config.wake = change.wake;
     config.preferences = change.preferences;
+    config.claude = change.claude;
     state.apply(&app, config)
 }
 

@@ -5,7 +5,7 @@
 ### Your PC can answer back.
 
 A voice assistant for Windows that runs its speech and AI models on your own machine.<br>
-No account. No API keys. No cloud AI.
+Local by default: no account, no API keys, no cloud AI. Claude is optional.
 
 <img src="media/moonrise-preview.webp" alt="Moonrise hears a spoken request, runs the steps and answers, all shown under its orb" width="800">
 
@@ -40,6 +40,8 @@ Your voice → Speech to text → Local AI → Safety check → Tools → Answer
 ```
 
 Speech, planning and screen reading stay local. Searches, web lookups, websites, mail and coding tasks go online.
+
+**Optional:** turn on **Settings → Use Claude (cloud)** to have Claude plan instead of the local model. Set an `ANTHROPIC_API_KEY` environment variable first ([get a key](https://platform.claude.com/)). Your words, saved facts and any page text, screen text or screenshot a task reads then go to Anthropic, and usage is billed to you.
 
 ## This is an early version
 

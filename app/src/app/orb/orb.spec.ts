@@ -16,6 +16,7 @@ const config: Config = {
   nickname: '',
   wake: false,
   preferences: [],
+  claude: false,
 };
 
 describe('Orb', () => {

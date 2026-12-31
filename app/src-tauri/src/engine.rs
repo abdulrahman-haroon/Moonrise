@@ -72,6 +72,7 @@ async fn run(engine: &mut Running, command: Command, app: &AppHandle) {
         Command::Configure(config) => {
             engine.planner_mut().model = config.planner_model.clone();
             engine.planner_mut().preferences = config.preferences.clone();
+            engine.planner_mut().claude = config.claude;
             engine.settings = settings(&config);
         }
     }
@@ -93,6 +94,7 @@ pub fn start(
     };
     let mut planner = Ollama::new(config.planner_model.clone())?;
     planner.preferences = config.preferences.clone();
+    planner.claude = config.claude;
     let stop_key = stop.clone();
     tauri::async_runtime::spawn(async move {
         let mut executor = ExecutorProcess::new(executor_path, move || stop_key.notify_one());

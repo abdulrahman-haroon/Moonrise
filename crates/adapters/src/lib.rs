@@ -1,4 +1,5 @@
 mod calculate;
+mod claude;
 pub mod executor;
 mod lookup;
 pub mod ollama;

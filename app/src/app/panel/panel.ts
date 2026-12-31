@@ -17,7 +17,7 @@ import { OrbRenderer } from '../orb/renderer';
 
 export const PAGES = ['settings', 'models', 'permissions', 'activity', 'setup'] as const;
 export type Page = (typeof PAGES)[number];
-type Switch = 'wake' | 'read_aloud' | 'reduce_motion' | 'autostart';
+type Switch = 'wake' | 'read_aloud' | 'reduce_motion' | 'autostart' | 'claude';
 
 const TITLES: Record<Page, string> = {
   settings: 'General',
@@ -206,6 +206,7 @@ export class Panel {
           nickname: next.nickname,
           wake: next.wake,
           preferences: next.preferences,
+          claude: next.claude,
         },
       });
       this.config.set(next);

@@ -454,7 +454,7 @@
                   @if (described()) {
                     <span class="warn">Not saved yet.</span>
                   } @else {
-                    Stored on this PC and given to the local model.
+                    Stored on this PC and given to the model.
                   }
                 </p>
                 <button
@@ -472,6 +472,19 @@
                 [ngTemplateOutletContext]="{ $implicit: 'about' }"
               />
             </li>
+          </ul>
+        </section>
+        <section class="group">
+          <h2>Thinking</h2>
+          <ul class="list">
+            <ng-container
+              [ngTemplateOutlet]="flag"
+              [ngTemplateOutletContext]="{
+                $implicit: 'claude',
+                label: 'Use Claude (cloud)',
+                hint: 'Sends what you say, saved facts, and any page or screen text or screenshot a task reads to Anthropic. Billed to your API account. Speech stays on this PC.',
+              }"
+            />
           </ul>
         </section>
         <section class="group">
