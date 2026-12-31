@@ -9,7 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-moonrise-domain = { version = "0.1.1", path = "../domain" }
+moonrise-domain = { version = "0.2.0", path = "../domain" }
 serde = { version = "1.0.230", features = ["derive"] }
 
 [dev-dependencies]
