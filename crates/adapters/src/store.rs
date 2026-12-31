@@ -99,6 +99,20 @@ pub struct Logged {
     pub entry: Entry,
 }
 
+#[derive(Debug, Default, Clone, PartialEq, Serialize)]
+pub struct Spent {
+    pub requests: i64,
+    pub input: i64,
+    pub output: i64,
+    pub cost: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Spending {
+    pub today: Spent,
+    pub month: Spent,
+}
+
 pub struct Store(Connection);
 
 pub fn now() -> Option<String> {
@@ -119,7 +133,10 @@ impl Store {
              CREATE TABLE IF NOT EXISTS audit (
                  id INTEGER PRIMARY KEY, at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
                  heard TEXT NOT NULL, action TEXT NOT NULL, tier TEXT NOT NULL,
-                 result TEXT NOT NULL, left_pc INTEGER NOT NULL);",
+                 result TEXT NOT NULL, left_pc INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS usage (
+                 day TEXT PRIMARY KEY, requests INTEGER NOT NULL, input INTEGER NOT NULL,
+                 output INTEGER NOT NULL, cost REAL NOT NULL);",
         )?;
         Ok(Self(db))
     }
@@ -142,6 +159,39 @@ impl Store {
             [json],
         )?;
         Ok(())
+    }
+
+    pub fn spend(&self, spent: &Spent) -> rusqlite::Result<()> {
+        self.0.execute(
+            "INSERT INTO usage VALUES (date('now', 'localtime'), ?1, ?2, ?3, ?4)
+             ON CONFLICT (day) DO UPDATE SET requests = requests + ?1, input = input + ?2,
+             output = output + ?3, cost = cost + ?4",
+            params![spent.requests, spent.input, spent.output, spent.cost],
+        )?;
+        Ok(())
+    }
+
+    pub fn spending(&self) -> rusqlite::Result<Spending> {
+        let since = |start: &str| {
+            self.0.query_row(
+                "SELECT coalesce(sum(requests), 0), coalesce(sum(input), 0),
+                 coalesce(sum(output), 0), total(cost) FROM usage
+                 WHERE day >= date('now', 'localtime', ?1)",
+                [start],
+                |r| {
+                    Ok(Spent {
+                        requests: r.get(0)?,
+                        input: r.get(1)?,
+                        output: r.get(2)?,
+                        cost: r.get(3)?,
+                    })
+                },
+            )
+        };
+        Ok(Spending {
+            today: since("start of day")?,
+            month: since("start of month")?,
+        })
     }
 
     fn insert(&self, entry: &Entry) -> rusqlite::Result<()> {
@@ -193,6 +243,22 @@ impl Audit for Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn usage_adds_up_within_the_day() {
+        let store = Store::prepare(Connection::open_in_memory().unwrap()).unwrap();
+        let spent = Spent {
+            requests: 1,
+            input: 100,
+            output: 20,
+            cost: 0.5,
+        };
+        store.spend(&spent).unwrap();
+        store.spend(&spent).unwrap();
+        let spending = store.spending().unwrap();
+        assert_eq!(spending.today.input, 200);
+        assert_eq!(spending.month.requests, 2);
+    }
 
     #[test]
     fn what_was_said_can_be_recalled_and_forgotten() {

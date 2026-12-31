@@ -132,6 +132,7 @@ fn main() -> Result<(), tauri::Error> {
             commands::microphones,
             commands::use_microphone,
             commands::activity,
+            commands::usage,
             commands::models,
             commands::clipboard_model,
             commands::pull,

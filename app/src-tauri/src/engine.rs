@@ -129,6 +129,11 @@ pub fn start(
                     }
                 }
             };
+            if let Some(spent) = engine.planner_mut().take_spent()
+                && let Err(reason) = app.state::<App>().spend(&spent)
+            {
+                eprintln!("could not count the usage: {reason}");
+            }
             if interrupted {
                 while receiver.try_recv().is_ok() {}
                 engine.stopped();

@@ -485,6 +485,17 @@
                 hint: 'Sends what you say, saved facts, and any page or screen text or screenshot a task reads to Anthropic. Uses Claude Code signed in on this PC and counts against that plan. Speech stays on this PC.',
               }"
             />
+            @if (spending(); as spent) {
+              <li>
+                <span class="name">Claude usage</span>
+                <p class="hint">Today: {{ used(spent.today) }}</p>
+                <p class="hint">This month: {{ used(spent.month) }}</p>
+                <p class="hint">
+                  Dollars are Claude Code's estimate at API prices. A Claude plan is not billed this
+                  amount.
+                </p>
+              </li>
+            }
           </ul>
         </section>
         <section class="group">

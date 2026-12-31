@@ -12,7 +12,18 @@ import {
   viewChild,
 } from '@angular/core';
 
-import { BRIDGE, Bridge, Config, Events, Health, Logged, Models, OrbState } from '../bridge';
+import {
+  BRIDGE,
+  Bridge,
+  Config,
+  Events,
+  Health,
+  Logged,
+  Models,
+  OrbState,
+  Spending,
+  Spent,
+} from '../bridge';
 import { OrbRenderer } from '../orb/renderer';
 
 export const PAGES = ['settings', 'models', 'permissions', 'activity', 'setup'] as const;
@@ -64,6 +75,7 @@ export class Panel {
   protected readonly config = signal<Config | null>(null);
   protected readonly models = signal<Models | null>(null);
   protected readonly health = signal<Health | null>(null);
+  protected readonly spending = signal<Spending | null>(null);
   protected readonly microphones = signal<string[]>([]);
   protected readonly unplugged = computed(() => {
     const chosen = this.config()?.microphone;
@@ -182,8 +194,10 @@ export class Panel {
     await this.attempt(page, async () => {
       if (page === 'models') this.models.set(await this.bridge.call<Models>('models'));
       if (page === 'activity') this.entries.set(await this.bridge.call<Logged[]>('activity'));
-      if (page === 'settings')
+      if (page === 'settings') {
         this.microphones.set(await this.bridge.call<string[]>('microphones'));
+        this.spending.set(await this.bridge.call<Spending>('usage'));
+      }
       if (page === 'setup' || page === 'settings')
         this.health.set(await this.bridge.call<Health>('health'));
     });
@@ -299,6 +313,11 @@ export class Panel {
 
   protected async chooseFolder(): Promise<void> {
     await this.attempt('folder', () => this.bridge.call('choose_folder'));
+  }
+
+  protected used({ requests, input, output, cost }: Spent): string {
+    const tokens = (input + output).toLocaleString('en');
+    return `${requests} requests, ${tokens} tokens, about $${cost.toFixed(2)}`;
   }
 
   protected async checkForUpdate(): Promise<void> {

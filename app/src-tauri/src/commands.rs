@@ -5,7 +5,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use moonrise_adapters::ollama::{Ollama, Progress};
 use moonrise_adapters::speech::Recorder;
-use moonrise_adapters::store::{Config, Logged, Store};
+use moonrise_adapters::store::{Config, Logged, Spending, Spent, Store};
 use moonrise_core::View;
 use moonrise_domain::router::Memory;
 use serde::{Deserialize, Serialize};
@@ -51,6 +51,10 @@ impl App {
         app.emit("config", &config).map_err(|e| e.to_string())?;
         self.engine.send(Command::Configure(Box::new(config)));
         Ok(())
+    }
+
+    pub fn spend(&self, spent: &Spent) -> Result<(), String> {
+        self.store()?.spend(spent).map_err(|e| e.to_string())
     }
 
     pub fn recollect(&self, app: &AppHandle, memory: Memory) -> Result<String, String> {
@@ -218,6 +222,11 @@ pub async fn choose_folder(app: AppHandle, state: State<'_, App>) -> Result<(), 
     let mut config = state.config()?;
     config.folder = Some(folder.display().to_string());
     state.apply(&app, config)
+}
+
+#[tauri::command]
+pub fn usage(state: State<'_, App>) -> Result<Spending, String> {
+    state.store()?.spending().map_err(|e| e.to_string())
 }
 
 #[tauri::command]

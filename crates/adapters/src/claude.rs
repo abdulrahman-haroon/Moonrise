@@ -1,4 +1,5 @@
 use std::process::Stdio;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -6,6 +7,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 use crate::executor::CREATE_NO_WINDOW;
+use crate::store::Spent;
 
 const MODEL: &str = "claude-opus-5-6";
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -15,6 +17,7 @@ pub(crate) async fn chat(
     messages: &[Value],
     tools: Option<&Value>,
     think: bool,
+    spent: &Mutex<Spent>,
 ) -> Result<Value, String> {
     let (system, input) = request(messages, tools);
     let schema = json!({
@@ -62,6 +65,9 @@ pub(crate) async fn chat(
     answer(
         &String::from_utf8_lossy(&output.stdout),
         &String::from_utf8_lossy(&output.stderr),
+        &mut *spent
+            .lock()
+            .map_err(|_| "The usage count is unavailable".to_owned())?,
     )
 }
 
@@ -102,13 +108,14 @@ fn request(messages: &[Value], tools: Option<&Value>) -> (String, String) {
     (system, format!("{line}\n"))
 }
 
-fn answer(stdout: &str, stderr: &str) -> Result<Value, String> {
+fn answer(stdout: &str, stderr: &str, spent: &mut Spent) -> Result<Value, String> {
     let result = stdout
         .lines()
         .rev()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .find(|event| event["type"] == "result")
         .ok_or_else(|| format!("Claude Code gave no answer. {}", stderr.trim()))?;
+    count(&result, spent);
     let output = &result["structured_output"];
     if result["is_error"] == true || !output.is_object() {
         let reason = result["result"].as_str().unwrap_or("no answer");
@@ -122,6 +129,17 @@ fn answer(stdout: &str, stderr: &str) -> Result<Value, String> {
     })
 }
 
+fn count(result: &Value, spent: &mut Spent) {
+    let usage = &result["usage"];
+    let tokens = |name: &str| usage[name].as_i64().unwrap_or_default();
+    spent.requests += 1;
+    spent.input += tokens("input_tokens")
+        + tokens("cache_creation_input_tokens")
+        + tokens("cache_read_input_tokens");
+    spent.output += tokens("output_tokens");
+    spent.cost += result["total_cost_usd"].as_f64().unwrap_or_default();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,13 +151,26 @@ mod tests {
     }
 
     fn structured(output: Value) -> Value {
-        answer(&result(false, ("structured_output", output)), "").unwrap_or_default()
+        let out = result(false, ("structured_output", output));
+        answer(&out, "", &mut Spent::default()).unwrap_or_default()
     }
 
     #[test]
     fn a_tool_choice_becomes_a_tool_call() {
         let call = structured(json!({ "tool": "open_app", "arguments": { "name": "notepad" } }));
         assert_eq!(call["tool_calls"][0]["function"]["name"], "open_app");
+    }
+
+    #[test]
+    fn every_kind_of_input_token_is_counted() {
+        let result = json!({ "total_cost_usd": 0.25, "usage": {
+            "input_tokens": 2, "cache_creation_input_tokens": 10,
+            "cache_read_input_tokens": 100, "output_tokens": 7,
+        } });
+        let mut spent = Spent::default();
+        count(&result, &mut spent);
+        assert_eq!((spent.input, spent.output, spent.requests), (112, 7, 1));
+        assert!((spent.cost - 0.25).abs() < f64::EPSILON);
     }
 
     #[test]
@@ -151,11 +182,13 @@ mod tests {
     #[test]
     fn a_failed_run_is_an_error() {
         let out = result(true, ("result", json!("Please run /login")));
+        let mut spent = Spent::default();
         assert_eq!(
-            answer(&out, ""),
+            answer(&out, "", &mut spent),
             Err("Claude: Please run /login".to_owned())
         );
-        assert!(answer("", "boom").is_err_and(|error| error.ends_with("boom")));
+        assert!(answer("", "boom", &mut spent).is_err_and(|error| error.ends_with("boom")));
+        assert_eq!(spent.requests, 1);
     }
 
     #[test]

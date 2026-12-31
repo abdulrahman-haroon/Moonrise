@@ -162,6 +162,13 @@ describe('Panel', () => {
     });
   });
 
+  it('shows what Claude has used', async () => {
+    const spent = { requests: 3, input: 4000, output: 200, cost: 0.05 };
+    answers['usage'] = { today: spent, month: spent };
+    await start();
+    expect(host.textContent).toContain('3 requests, 4,200 tokens, about $0.05');
+  });
+
   it.each([
     { page: 'General', selector: '#read_aloud', on: false },
     { page: 'General', selector: '#claude', on: false },

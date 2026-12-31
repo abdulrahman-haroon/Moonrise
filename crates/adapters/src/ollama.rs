@@ -1,3 +1,4 @@
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use moonrise_core::{Outcome, Planner, Turn};
@@ -7,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::claude;
 use crate::lookup::weekday;
-use crate::store::now;
+use crate::store::{Spent, now};
 
 const BASE: &str = "http://127.0.0.1:11434/api";
 const AGENT: &str = "You are Moonrise, an assistant operating the user's Windows PC. \
@@ -105,6 +106,7 @@ pub struct Ollama {
     pub model: String,
     pub preferences: Vec<String>,
     pub claude: bool,
+    spent: Arc<Mutex<Spent>>,
 }
 
 fn tool(name: &str, description: &str, fields: &[(&str, &str)]) -> Value {
@@ -343,7 +345,13 @@ impl Ollama {
             model,
             preferences: Vec::new(),
             claude: false,
+            spent: Arc::default(),
         })
+    }
+
+    pub fn take_spent(&self) -> Option<Spent> {
+        let spent = std::mem::take(&mut *self.spent.lock().ok()?);
+        (spent.requests > 0).then_some(spent)
     }
 
     fn system(&self, base: &str) -> String {
@@ -369,7 +377,7 @@ impl Ollama {
         think: bool,
     ) -> Result<Value, String> {
         if self.claude {
-            return claude::chat(messages, tools, think).await;
+            return claude::chat(messages, tools, think, &self.spent).await;
         }
         let mut body = json!({
             "model": self.model,

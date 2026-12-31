@@ -42,6 +42,18 @@ export interface Config {
   claude: boolean;
 }
 
+export interface Spent {
+  requests: number;
+  input: number;
+  output: number;
+  cost: number;
+}
+
+export interface Spending {
+  today: Spent;
+  month: Spent;
+}
+
 export interface Model {
   name: string;
   gigabytes: number;
