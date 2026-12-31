@@ -1,210 +1,179 @@
+use std::process::Stdio;
 use std::time::Duration;
 
-use anthropic::error::RequestError;
-use anthropic::types::beta::messages::{
-    BetaContentBlock, BetaEffortLevel, BetaFallbacksParam, BetaMessageParam, BetaOutputConfig,
-    BetaStopReason, BetaToolUnion, MessageCreateParams,
-};
-use anthropic::{CallError, Client, ClientBuilder};
 use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt;
+use tokio::process::Command;
+
+use crate::executor::CREATE_NO_WINDOW;
 
 const MODEL: &str = "claude-opus-5-6";
-const MAX_TOKENS: i64 = 16_000;
-
-pub(crate) fn client() -> Result<Client, String> {
-    ClientBuilder::from_env()
-        .timeout(Duration::from_secs(60))
-        .build()
-        .map_err(failed)
-}
+const TIMEOUT: Duration = Duration::from_secs(60);
+const NO_TOOL: &str = "none";
 
 pub(crate) async fn chat(
-    client: &Client,
     messages: &[Value],
     tools: Option<&Value>,
     think: bool,
 ) -> Result<Value, String> {
-    let message = client
-        .beta()
-        .messages()
-        .create(params(messages, tools, think))
-        .await
-        .map_err(|error| match error {
-            CallError::Request(RequestError::MissingCredentials { .. }) => {
-                "Claude needs an API key. Set ANTHROPIC_API_KEY, then restart Moonrise".to_owned()
-            }
-            error => failed(error),
-        })?;
-    if message.stop_reason == Some(BetaStopReason::Refusal) {
-        return Err("Claude declined that request".to_owned());
-    }
-    let answered = message
-        .content
-        .iter()
-        .rposition(|block| matches!(block, BetaContentBlock::Fallback(_)))
-        .map_or(0, |at| at + 1);
-    let mut text = String::new();
-    let mut calls = Vec::new();
-    for block in &message.content[answered..] {
-        match block {
-            BetaContentBlock::Text(block) => text.push_str(&block.text),
-            BetaContentBlock::ToolUse(block)
-                if message.stop_reason == Some(BetaStopReason::ToolUse) =>
-            {
-                calls.push(json!({
-                    "function": { "name": block.name, "arguments": block.input },
-                }));
-            }
-            _ => {}
-        }
-    }
-    Ok(json!({ "content": text, "tool_calls": calls }))
-}
-
-fn params(messages: &[Value], tools: Option<&Value>, think: bool) -> MessageCreateParams {
-    let (system, turns) = translate(messages);
-    let effort = if think {
-        BetaEffortLevel::Medium
-    } else {
-        BetaEffortLevel::Low
+    let (system, input) = request(messages, tools);
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "tool": { "type": "string" },
+            "arguments": { "type": "object" },
+            "text": { "type": "string" },
+        },
+        "required": ["tool"],
+        "additionalProperties": false,
+    });
+    let effort = if think { "medium" } else { "low" };
+    let mut child = Command::new("claude")
+        .args(["-p", "--model", MODEL, "--effort", effort])
+        .args(["--tools=", "--setting-sources=", "--strict-mcp-config"])
+        .args(["--disable-slash-commands", "--no-session-persistence"])
+        .args(["--input-format", "stream-json"])
+        .args(["--output-format", "stream-json", "--verbose"])
+        .args(["--json-schema", &schema.to_string()])
+        .args(["--system-prompt", &system])
+        .env_remove("ANTHROPIC_API_KEY")
+        .env_remove("ANTHROPIC_AUTH_TOKEN")
+        .current_dir(std::env::temp_dir())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .creation_flags(CREATE_NO_WINDOW)
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| format!("Claude Code could not be started: {error}"))?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or("Claude Code took no input".to_owned())?;
+    let exchange = async move {
+        stdin.write_all(input.as_bytes()).await?;
+        drop(stdin);
+        child.wait_with_output().await
     };
-    let mut params = MessageCreateParams::new(MODEL, turns, MAX_TOKENS)
-        .add_beta("server-side-fallback-2026-07-01")
-        .fallbacks(BetaFallbacksParam::Default)
-        .system(system)
-        .output_config(BetaOutputConfig::new().effort(effort));
-    if let Some(tools) = tools.and_then(Value::as_array) {
-        let tools = tools.iter().map(|tool| {
-            let function = &tool["function"];
-            BetaToolUnion::from_raw(json!({
-                "name": function["name"],
-                "description": function["description"],
-                "input_schema": function["parameters"],
-            }))
-        });
-        params = params.tools(tools.collect::<Vec<_>>());
-    }
-    params
+    let output = tokio::time::timeout(TIMEOUT, exchange)
+        .await
+        .map_err(|_| "Claude took too long to answer".to_owned())?
+        .map_err(|error| format!("Claude Code stopped: {error}"))?;
+    answer(
+        &String::from_utf8_lossy(&output.stdout),
+        &String::from_utf8_lossy(&output.stderr),
+    )
 }
 
-fn translate(messages: &[Value]) -> (String, Vec<BetaMessageParam>) {
+fn request(messages: &[Value], tools: Option<&Value>) -> (String, String) {
     let mut system = String::new();
     let mut turns = Vec::new();
-    let mut calls = 0;
+    let mut images = Vec::new();
     for message in messages {
-        let content = &message["content"];
-        let turn = match message["role"].as_str() {
-            Some("system") => {
-                system.push_str(content.as_str().unwrap_or_default());
-                continue;
-            }
-            Some("tool") => json!({ "role": "user", "content": [{
-                "type": "tool_result",
-                "tool_use_id": format!("call_{calls}"),
-                "content": content,
-            }] }),
-            Some("assistant") if message["tool_calls"].is_array() => {
-                calls += 1;
-                let function = &message["tool_calls"][0]["function"];
-                json!({ "role": "assistant", "content": [{
-                    "type": "tool_use",
-                    "id": format!("call_{calls}"),
-                    "name": function["name"],
-                    "input": function["arguments"],
-                }] })
-            }
-            _ if message["images"].is_array() => json!({ "role": "user", "content": [
-                { "type": "image", "source": {
-                    "type": "base64", "media_type": "image/png", "data": message["images"][0],
-                } },
-                { "type": "text", "text": content },
-            ] }),
-            role => json!({ "role": role, "content": content }),
-        };
-        turns.push(BetaMessageParam::from_raw(turn));
+        if message["role"] == "system" {
+            system.push_str(message["content"].as_str().unwrap_or_default());
+            continue;
+        }
+        let mut turn = message.clone();
+        if let Some(attached) = turn.as_object_mut().and_then(|t| t.remove("images")) {
+            images.extend(attached.as_array().cloned().unwrap_or_default());
+        }
+        turns.push(turn.to_string());
     }
-    (system, turns)
+    if let Some(tools) = tools {
+        system.push_str(&format!(
+            "\nThe tools, which you call only by naming one in \"tool\" with its \"arguments\": {tools}"
+        ));
+    }
+    system.push_str(&format!(
+        "\nThe input is the conversation so far, one JSON message per line. Answer its last line. \
+         To reply in words, set \"tool\" to \"{NO_TOOL}\" and put the reply in \"text\"."
+    ));
+    let mut content: Vec<Value> = images
+        .into_iter()
+        .map(|data| {
+            json!({ "type": "image", "source": {
+                "type": "base64", "media_type": "image/png", "data": data,
+            } })
+        })
+        .collect();
+    content.push(json!({ "type": "text", "text": turns.join("\n") }));
+    let line = json!({ "type": "user", "message": { "role": "user", "content": content } });
+    (system, format!("{line}\n"))
 }
 
-fn failed(error: impl std::fmt::Display) -> String {
-    format!("Claude: {error}")
+fn answer(stdout: &str, stderr: &str) -> Result<Value, String> {
+    let result = stdout
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|event| event["type"] == "result")
+        .ok_or_else(|| format!("Claude Code gave no answer. {}", stderr.trim()))?;
+    let output = &result["structured_output"];
+    if result["is_error"] == true || !output.is_object() {
+        let reason = result["result"].as_str().unwrap_or("no answer");
+        return Err(format!("Claude: {reason}"));
+    }
+    Ok(match output["tool"].as_str() {
+        Some(NO_TOOL) | None => json!({ "content": output["text"] }),
+        Some(name) => json!({ "content": "", "tool_calls": [{ "function": {
+            "name": name, "arguments": output["arguments"],
+        } }] }),
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use anthropic::transport::mock::MockHttpClient;
-
     use super::*;
 
-    fn answering(stop: &str, content: Value) -> (MockHttpClient, Client) {
-        let api = MockHttpClient::new();
-        api.push_json(
-            200,
-            json!({
-                "id": "msg_1", "type": "message", "role": "assistant", "model": MODEL,
-                "content": content, "stop_reason": stop,
-                "usage": { "input_tokens": 1, "output_tokens": 1 },
-            })
-            .to_string(),
-        );
-        let client = api.client();
-        (api, client)
+    fn result(failed: bool, fields: (&str, Value)) -> String {
+        let mut event = json!({ "type": "result", "is_error": failed });
+        event[fields.0] = fields.1;
+        format!("{{\"type\":\"system\"}}\n{event}\n")
     }
 
-    #[tokio::test]
-    async fn a_conversation_goes_out_and_a_tool_call_comes_back() {
-        let (api, client) = answering(
-            "tool_use",
-            json!([{ "type": "tool_use", "id": "t", "name": "open_app", "input": { "name": "notepad" } }]),
-        );
-        let messages = [
-            json!({ "role": "system", "content": "rules" }),
-            json!({ "role": "user", "content": "weather" }),
-            json!({ "role": "assistant", "content": "", "tool_calls": [{ "function": { "name": "weather", "arguments": { "place": "Oslo" } } }] }),
-            json!({ "role": "tool", "tool_name": "weather", "content": "rain" }),
-        ];
-        let tools = json!([{ "type": "function", "function": {
-            "name": "open_app", "description": "Open an app", "parameters": { "type": "object" },
-        } }]);
-
-        let answer = chat(&client, &messages, Some(&tools), false).await.unwrap();
-
-        assert_eq!(answer["tool_calls"][0]["function"]["name"], "open_app");
-        assert_eq!(
-            answer["tool_calls"][0]["function"]["arguments"]["name"],
-            "notepad"
-        );
-        let sent = api.last_request().json();
-        assert_eq!(sent["model"], MODEL);
-        assert_eq!(sent["system"], "rules");
-        assert_eq!(sent["fallbacks"], "default");
-        assert_eq!(sent["output_config"]["effort"], "low");
-        assert_eq!(sent["tools"][0]["input_schema"]["type"], "object");
-        assert_eq!(sent["messages"][1]["content"][0]["id"], "call_1");
-        assert_eq!(sent["messages"][2]["content"][0]["tool_use_id"], "call_1");
-    }
-
-    #[tokio::test]
-    async fn a_cut_off_tool_call_is_not_run() {
-        let (_, client) = answering(
-            "max_tokens",
-            json!([{ "type": "tool_use", "id": "t", "name": "open_app", "input": {} }]),
-        );
-        let answer = chat(&client, &[], None, false).await.unwrap();
-        assert_eq!(answer["tool_calls"], json!([]));
-    }
-
-    #[tokio::test]
-    async fn a_refusal_is_an_error() {
-        let (_, client) = answering("refusal", json!([]));
-        assert!(chat(&client, &[], None, false).await.is_err());
+    fn structured(output: Value) -> Value {
+        answer(&result(false, ("structured_output", output)), "").unwrap_or_default()
     }
 
     #[test]
-    fn a_screenshot_travels_as_an_image() {
-        let message = json!({ "role": "user", "content": "what is this", "images": ["aGk="] });
-        let (_, turns) = translate(&[message]);
-        let sent = serde_json::to_value(&turns).unwrap();
-        assert_eq!(sent[0]["content"][0]["source"]["data"], "aGk=");
+    fn a_tool_choice_becomes_a_tool_call() {
+        let call = structured(json!({ "tool": "open_app", "arguments": { "name": "notepad" } }));
+        assert_eq!(call["tool_calls"][0]["function"]["name"], "open_app");
+    }
+
+    #[test]
+    fn no_tool_is_a_reply() {
+        let reply = structured(json!({ "tool": "none", "text": "Hello" }));
+        assert_eq!(reply["content"], "Hello");
+    }
+
+    #[test]
+    fn a_failed_run_is_an_error() {
+        let out = result(true, ("result", json!("Please run /login")));
+        assert_eq!(
+            answer(&out, ""),
+            Err("Claude: Please run /login".to_owned())
+        );
+        assert!(answer("", "boom").is_err_and(|error| error.ends_with("boom")));
+    }
+
+    #[test]
+    fn the_conversation_goes_in_as_one_message_with_its_images() {
+        let messages = [
+            json!({ "role": "system", "content": "rules" }),
+            json!({ "role": "user", "content": "what is this", "images": ["aGk="] }),
+        ];
+        let tools = json!([{ "name": "open_app" }]);
+        let (system, input) = request(&messages, Some(&tools));
+        assert!(system.starts_with("rules") && system.contains("open_app"));
+        let sent: Value = serde_json::from_str(&input).unwrap_or_default();
+        let content = &sent["message"]["content"];
+        assert_eq!(content[0]["source"]["data"], "aGk=");
+        assert!(
+            content[1]["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("what is this"))
+        );
     }
 }
